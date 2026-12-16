@@ -126,7 +126,7 @@ export const DesktopSidebar = memo(function DesktopSidebar({
           <BrandLogo
             resolvedTheme={resolvedTheme}
             size={48}
-            className="h-12 w-12 shrink-0"
+            className="w-12 shrink-0"
           />
 
           <div className="min-w-0 flex-1">

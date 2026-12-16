@@ -177,7 +177,7 @@ export function resolveTheme(mode: ThemeMode): ResolvedTheme {
   return mode === 'system' ? systemTheme() : mode
 }
 
-/** 位图品牌标（白底红 N）深浅 UI 通用；favicon 见 public/favicon.png */
+/** 位图品牌标（透明底红 N 标记）深浅 UI 通用；favicon 见 public/favicon.png */
 export function brandLogoSrc(_resolved?: ResolvedTheme): string {
   return '/logo.png'
 }

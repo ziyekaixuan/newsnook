@@ -94,7 +94,7 @@ export function AboutScreen({
           <BrandLogo
             resolvedTheme={resolvedTheme}
             size={96}
-            className="mx-auto mb-4 h-24 w-24"
+            className="mx-auto mb-4 w-24"
           />
           <h2 className="font-display text-[20px] font-medium text-paper">
             {ABOUT_CONFIG.appName}
