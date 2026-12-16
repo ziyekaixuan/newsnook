@@ -191,13 +191,13 @@ function statusError(status: number, headers: Record<string, string>): SyncTrans
   if (status >= 500) {
     return new SyncTransportError({
       code: 'SERVICE_UNAVAILABLE',
-      message: `WebDAV 服务器暂时不可用（HTTP ${status}），稍后自动重试`,
+      message: `网盘服务器暂时不可用（HTTP ${status}），稍后自动重试`,
       status,
     })
   }
   return new SyncTransportError({
     code: 'INTERNAL_ERROR',
-    message: `WebDAV 请求失败（HTTP ${status}）`,
+    message: `网盘请求失败（HTTP ${status}）`,
     status,
   })
 }
@@ -387,7 +387,12 @@ export function createWebDavSyncTransport(options: WebDavTransportOptions): Sync
     const response = await request('GET', fileUrl, {
       headers: { accept: 'application/json' },
     })
-    if (response.status === 404) return { doc: emptyDoc(), etag: null, missing: true }
+    // 文件不存在：标准服务器返回 404；坚果云对不存在的路径（尤其父文件夹
+    // 还没建时）返回 409，个别情况 400——都按「还没有同步文件」处理，
+    // 否则首次同步会在 bootstrap 直接失败。
+    if (response.status === 404 || response.status === 409 || response.status === 400) {
+      return { doc: emptyDoc(), etag: null, missing: true }
+    }
     if (response.status < 200 || response.status >= 300) {
       throw statusError(response.status, response.headers)
     }
@@ -400,10 +405,18 @@ export function createWebDavSyncTransport(options: WebDavTransportOptions): Sync
 
   async function ensureDir(): Promise<void> {
     const response = await request('MKCOL', dirUrl)
-    // 201 新建；405/301/409 多为已存在；401/507 等真错误照常抛出
-    if (response.status === 201 || response.status === 405 || response.status === 301) return
+    // 201 新建；405/301/409/403 多为已存在（坚果云对已存在目录返回不一）；
+    // 401/507 等真错误照常抛出。403 若真是无权限，后续 PUT 会报出真错误。
+    if (
+      response.status === 201 ||
+      response.status === 405 ||
+      response.status === 301 ||
+      response.status === 409 ||
+      response.status === 403
+    ) {
+      return
+    }
     if (response.status >= 200 && response.status < 300) return
-    if (response.status === 409) return
     throw statusError(response.status, response.headers)
   }
 
@@ -413,6 +426,9 @@ export function createWebDavSyncTransport(options: WebDavTransportOptions): Sync
    * 在新文档上重新分类，并发写入因此不会被静默覆盖。
    */
   async function store(loaded: LoadedDoc): Promise<boolean> {
+    // 首次同步文件还不存在：先建文件夹再 PUT，不依赖服务器对
+    // 父目录缺失的 PUT 返回什么状态码（坚果云 409、其他家不一）。
+    if (loaded.missing) await ensureDir()
     const headers: Record<string, string> = { 'content-type': 'application/json' }
     if (loaded.etag) headers['if-match'] = loaded.etag
     else if (loaded.missing) headers['if-none-match'] = '*'

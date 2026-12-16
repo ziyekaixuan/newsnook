@@ -48,6 +48,10 @@ function syncErrorText(code: string): string {
 /** 把同步/设备接口错误收成中文；优先用稳定 code，避免直接展示英文 message */
 export function describeSyncError(error: unknown, fallback = '操作失败，请稍后再试'): string {
   if (error instanceof SyncTransportError) {
+    // 未分类错误带 HTTP 状态码展示，方便定位服务器实际返回了什么
+    if (error.code === 'INTERNAL_ERROR' && error.status > 0) {
+      return `${fallback}（HTTP ${error.status}）`
+    }
     return ERROR_TEXT[error.code] ?? (looksEnglish(error.message) ? fallback : error.message)
   }
   if (error instanceof Error) {

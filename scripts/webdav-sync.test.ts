@@ -28,6 +28,9 @@ interface MockState {
   /** 模拟不支持 ETag 的服务器：不返回 ETag、忽略条件头 */
   stripEtag: boolean
   failPutWith507: boolean
+  /** 模拟坚果云：不存在的路径 GET 返回 409（父文件夹缺失）/400（文件缺失），
+   *  MKCOL 已存在目录返回 409，而不是标准的 404/405 */
+  nutstoreMode: boolean
   /** 下一次 PUT 前先被「另一台设备」改掉文件，制造 If-Match 412 */
   concurrentEditBeforeNextPut: (() => void) | null
 }
@@ -39,6 +42,7 @@ function freshState(): MockState {
     etagCounter: 0,
     stripEtag: false,
     failPutWith507: false,
+    nutstoreMode: false,
     concurrentEditBeforeNextPut: null,
   }
 }
@@ -75,7 +79,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
 
   if (method === 'MKCOL') {
     if (state.dirs.has(path) || state.dirs.has(`${path}/`)) {
-      res.writeHead(405)
+      res.writeHead(state.nutstoreMode ? 409 : 405)
       res.end()
       return
     }
@@ -88,7 +92,12 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
   if (method === 'GET') {
     const file = state.files.get(path)
     if (!file) {
-      res.writeHead(404)
+      if (state.nutstoreMode) {
+        // 坚果云实测：父文件夹不存在 → 409，文件夹在但文件不存在 → 400
+        res.writeHead(state.dirs.has(parentDir(path)) ? 400 : 409)
+      } else {
+        res.writeHead(404)
+      }
       res.end('not found')
       return
     }
@@ -377,6 +386,28 @@ try {
   const legacyPull = await legacy.pull(0)
   assert.equal(legacyPull.records.length, 1)
   console.log('webdav no-etag fallback: ok')
+
+  // ---------- 坚果云式状态码：首次同步全流程 ----------
+  // 文件夹/文件都不存在时 GET 返回 409/400（不是 404），MKCOL 已存在返回 409。
+  // v1.9.6 真机故障即此：bootstrap 把 409 当未知错误，首次同步走不通。
+  state = freshState()
+  state.nutstoreMode = true
+  const nutstore = transport()
+  await nutstore.testConnection()
+  const nutEmpty = await nutstore.bootstrap()
+  assert.equal(nutEmpty.currentRevision, 0)
+  assert.ok(state.dirs.has('/dav/newsnook'), '坚果云模式应建好 newsnook 文件夹')
+  assert.ok(state.files.has(filePath), '坚果云模式 bootstrap 应创建 sync.json')
+  const nutPush = await nutstore.push([mutation({})])
+  assert.equal(nutPush.results[0]?.status, 'accepted')
+  const nutPull = await nutstore.pull(0)
+  assert.equal(nutPull.records.length, 1)
+  // 文件被删、文件夹还在（GET 400）：同样按不存在处理并重建
+  state.files.delete(filePath)
+  const nutRebootstrap = await nutstore.bootstrap()
+  assert.equal(nutRebootstrap.currentRevision, 0)
+  assert.ok(state.files.has(filePath), '文件缺失（400）时 bootstrap 应重建')
+  console.log('webdav nutstore-style status codes: ok')
 
   // ---------- 网络不通分类 ----------
   const unreachable = createWebDavSyncTransport({
