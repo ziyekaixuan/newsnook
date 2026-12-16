@@ -1,12 +1,12 @@
 /**
  * Secret 的运行时保管。
  *
- * Android 上「同步范围内的 Secret」（翻译 API Key、AI Provider Key、代理地址）明文不允许留在
+ * Android 上「同步范围内的 Secret」（AI Provider Key、代理地址）明文不允许留在
  * `newsnook:preferences` / Capacitor Preferences 里——那是普通 SharedPreferences，
  * 备份与调试工具都能读到。改成：
  *
  *   落盘  -> Keystore 加密（SecureStore）
- *   内存  -> 运行时 Preferences 照旧带明文，翻译/代理调用方零改动
+ *   内存  -> 运行时 Preferences 照旧带明文，AI/代理调用方零改动
  *   普通存储 -> 一律空串
  *
  * Web 不动：Session 由 HttpOnly Cookie 承担，浏览器里也没有等价的 Keystore，
@@ -54,7 +54,7 @@ export function resetRuntimeSecretsForTests(): void {
 
 function legacyOpenAiMirrorValue(prefs: Preferences): string {
   const selected = prefs.translation.ai.providers.find(
-    (provider) => provider.id === prefs.translation.ai.translation.providerId,
+    (provider) => provider.id === prefs.translation.ai.speedRead.providerId,
   )
   return selected?.apiKey ?? ''
 }
@@ -62,10 +62,8 @@ function legacyOpenAiMirrorValue(prefs: Preferences): string {
 function collectSecretsWithLegacyMirror(prefs: Preferences): Record<string, string> {
   const values = collectSecrets(prefs)
   const legacyValue = legacyOpenAiMirrorValue(prefs)
-  // AI 翻译 Key 是旧 OpenAI secret 的镜像源；有值时覆盖写入，便于降级旧客户端。
-  // AI 为空时不要删掉 collectSecrets 已读到的 cloud.openai.apiKey——历史明文迁移与
-  // 尚未 normalize 的瞬时态仍靠旧字段进 Keystore。两边都空时该键本就不在 values 里，
-  // persistRuntimeSecrets 仍会清掉对应 SecureStore 条目。
+  // AI 速读 Key 是旧 OpenAI secret 的镜像源；有值时覆盖写入，便于降级旧客户端。
+  // 两边都空时该键本就不在 values 里，persistRuntimeSecrets 仍会清掉对应条目。
   if (legacyValue) values[LEGACY_OPENAI_SECRET_KEY] = legacyValue
   return values
 }
@@ -123,8 +121,8 @@ export function withRuntimeSecrets(prefs: Preferences): Preferences {
 
 /**
  * 用户改了密钥、Provider、或同步下发了新值时调用：更新内存副本并写回 Keystore。
- * 清空/删除 Provider 会连带移除旧动态条目。旧 OpenAI secret 同步维护为 AI 翻译镜像，
- * 这样降级到旧客户端时仍能读取当前 AI 翻译 Key。
+ * 清空/删除 Provider 会连带移除旧动态条目。旧 OpenAI secret 同步维护为 AI 速读镜像，
+ * 这样降级到旧客户端时仍能读取当前 AI Key。
  */
 export async function persistRuntimeSecrets(
   prefs: Preferences,

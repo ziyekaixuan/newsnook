@@ -1,4 +1,4 @@
-import { DEFAULT_AI_PREFS, normalizeAiPrefs, withLegacyOpenAiMirror } from './aiConfig'
+import { DEFAULT_AI_PREFS, normalizeAiPrefs } from './aiConfig'
 import type {
   CloudTranslationConfig,
   TranslationDisplayMode,
@@ -39,39 +39,9 @@ export const TRANSLATION_PROVIDERS: {
 }[] = [
   { id: 'mlkit', label: 'Android 本地翻译', caption: '语言包离线，无需密钥' },
   { id: 'bergamot', label: 'Bergamot 离线翻译', caption: '按语对下载，完全离线' },
-  { id: 'google', label: 'Google Translate', caption: 'Cloud Translation' },
-  { id: 'azure', label: 'Microsoft Translator', caption: 'Azure Translator' },
-  { id: 'deepl', label: 'DeepL', caption: 'Free / Pro API' },
-  { id: 'deeplx', label: 'DeepLX', caption: '自建服务' },
-  { id: 'openai', label: 'AI 翻译', caption: '从 AI 提供商中选择模型' },
+  { id: 'google', label: 'Google Translate', caption: '免费通道 · 无需密钥' },
+  { id: 'azure', label: 'Microsoft Translator', caption: '免费 Edge 通道 · 无需密钥' },
 ]
-
-const DEFAULT_CLOUD: TranslationPrefs['cloud'] = {
-  google: {
-    apiKey: '',
-    endpoint: 'https://translation.googleapis.com/language/translate/v2',
-  },
-  azure: {
-    apiKey: '',
-    endpoint: 'https://api.cognitive.microsofttranslator.com/translate',
-    region: '',
-  },
-  deepl: {
-    apiKey: '',
-    endpoint: 'https://api-free.deepl.com/v2/translate',
-  },
-  deeplx: {
-    apiKey: '',
-    endpoint: '',
-    concurrency: 2,
-  },
-  openai: {
-    apiKey: '',
-    endpoint: 'https://api.openai.com/v1',
-    model: '',
-    concurrency: 2,
-  },
-}
 
 export const DEFAULT_TRANSLATION_PREFS: TranslationPrefs = {
   provider: 'mlkit',
@@ -79,7 +49,6 @@ export const DEFAULT_TRANSLATION_PREFS: TranslationPrefs = {
   sourceLanguage: 'auto',
   targetLanguage: 'zh-Hans',
   translateFeed: true,
-  cloud: DEFAULT_CLOUD,
   ai: DEFAULT_AI_PREFS,
 }
 
@@ -91,36 +60,32 @@ const SOURCE_LANGUAGE_IDS = new Set<TranslationSourceLanguage>([
 ])
 const DISPLAY_MODES = new Set<TranslationDisplayMode>(['compare', 'replace'])
 
-function normalizeConcurrency(value: unknown, fallback: number): number {
-  const fallbackSafe =
-    Number.isInteger(fallback) && fallback >= 1 && fallback <= 10 ? fallback : 2
-  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value)) {
-    return fallbackSafe
-  }
-  if (value < 1 || value > 10) return fallbackSafe
-  return value
+const DEFAULT_LEGACY_OPENAI: CloudTranslationConfig = {
+  apiKey: '',
+  endpoint: 'https://api.openai.com/v1',
+  model: '',
 }
 
-function normalizeCloud(
-  value: unknown,
-  fallback: CloudTranslationConfig,
-): CloudTranslationConfig {
+/**
+ * 旧版 cloud.openai 只作为 AI Provider / 速读模型的迁移入口读取，
+ * 不再进入归一化后的偏好形状。
+ */
+function legacyOpenAiConfig(value: unknown): CloudTranslationConfig {
   const input = (value ?? {}) as Partial<CloudTranslationConfig>
   return {
-    apiKey: typeof input.apiKey === 'string' ? input.apiKey : fallback.apiKey,
+    apiKey: typeof input.apiKey === 'string' ? input.apiKey : '',
     endpoint:
       typeof input.endpoint === 'string' && input.endpoint.trim()
         ? input.endpoint.trim()
-        : fallback.endpoint,
-    region: typeof input.region === 'string' ? input.region.trim() : fallback.region,
-    model: typeof input.model === 'string' ? input.model.trim() : (fallback.model ?? ''),
-    concurrency: normalizeConcurrency(input.concurrency, fallback.concurrency ?? 2),
+        : DEFAULT_LEGACY_OPENAI.endpoint,
+    model: typeof input.model === 'string' ? input.model.trim() : '',
+    allowInsecureHttp: input.allowInsecureHttp === true,
   }
 }
 
 export function normalizeTranslationPrefs(value: unknown): TranslationPrefs {
   const input = (value ?? {}) as Partial<TranslationPrefs>
-  const cloud = (input.cloud ?? {}) as Partial<TranslationPrefs['cloud']>
+  const cloud = ((input as Record<string, unknown>).cloud ?? {}) as Record<string, unknown>
   const provider = PROVIDER_IDS.has(input.provider as TranslationProviderId)
     ? (input.provider as TranslationProviderId)
     : DEFAULT_TRANSLATION_PREFS.provider
@@ -133,13 +98,11 @@ export function normalizeTranslationPrefs(value: unknown): TranslationPrefs {
   if (sourceLanguage !== 'auto' && sourceLanguage === targetLanguage) {
     targetLanguage = sourceLanguage === 'en' ? 'zh-Hans' : 'en'
   }
-  const translateFeed =
-    typeof input.translateFeed === 'boolean'
-      ? input.translateFeed
-      : DEFAULT_TRANSLATION_PREFS.translateFeed
-  const legacyOpenAi = normalizeCloud(cloud.openai, DEFAULT_CLOUD.openai)
+  // 外文标题始终自动翻译，不再提供关闭开关；旧设置里存的 false 也强制开启。
+  const translateFeed = true
+  const legacyOpenAi = legacyOpenAiConfig(cloud.openai)
 
-  return withLegacyOpenAiMirror({
+  return {
     provider,
     displayMode: DISPLAY_MODES.has(input.displayMode as TranslationDisplayMode)
       ? (input.displayMode as TranslationDisplayMode)
@@ -147,15 +110,8 @@ export function normalizeTranslationPrefs(value: unknown): TranslationPrefs {
     sourceLanguage,
     targetLanguage,
     translateFeed,
-    cloud: {
-      google: normalizeCloud(cloud.google, DEFAULT_CLOUD.google),
-      azure: normalizeCloud(cloud.azure, DEFAULT_CLOUD.azure),
-      deepl: normalizeCloud(cloud.deepl, DEFAULT_CLOUD.deepl),
-      deeplx: normalizeCloud(cloud.deeplx, DEFAULT_CLOUD.deeplx),
-      openai: legacyOpenAi,
-    },
     ai: normalizeAiPrefs(input.ai, legacyOpenAi),
-  })
+  }
 }
 
 export function translationProviderLabel(id: TranslationProviderId): string {

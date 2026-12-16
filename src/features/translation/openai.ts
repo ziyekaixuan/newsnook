@@ -59,13 +59,6 @@ const TRAILING_SPECIAL_TOKEN = /(?:\s*<\s*[|｜]\s*[^>]*?[|｜]\s*>)+\s*$/u
 const LEADING_WRAP = new RegExp(`^<(?:${WRAP_TAG})>\\s*`, 'i')
 const TRAILING_WRAP = new RegExp(`\\s*</(?:${WRAP_TAG})>\\s*$`, 'i')
 
-export const OPENAI_TRANSLATION_STOP = [
-  '</target_text>',
-  '</target>',
-  '<｜hy_end',
-  '<|hy_end',
-]
-
 export function cleanOpenAiTranslation(content: string): string {
   let text = content.trim()
 
@@ -151,7 +144,7 @@ async function getJson(
   headers: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<JsonResponse> {
-  if (signal?.aborted) throw new DOMException('翻译已取消', 'AbortError')
+  if (signal?.aborted) throw new DOMException('请求已取消', 'AbortError')
 
   if (Capacitor.isNativePlatform()) {
     const response = await CapacitorHttp.get({
@@ -176,7 +169,7 @@ function listErrorMessage(response: JsonResponse): Error {
     message?: string
   } | null
   const detail = data?.error?.message ?? data?.message
-  return new Error(detail ? `AI 翻译：${detail}` : `AI 翻译：请求失败（HTTP ${response.status}）`)
+  return new Error(detail ? `AI：${detail}` : `AI：请求失败（HTTP ${response.status}）`)
 }
 
 /** List model ids from `{base}/models`. Does not require `config.model`. */

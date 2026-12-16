@@ -45,11 +45,7 @@ const SETTING_LABEL: Record<string, string> = {
 
 const SECRET_LABEL: Record<string, string> = {
   'proxy.url': '代理地址',
-  'translation.google.apiKey': 'Google 翻译密钥',
-  'translation.azure.apiKey': 'Azure 翻译密钥',
-  'translation.deepl.apiKey': 'DeepL 翻译密钥',
-  'translation.deeplx.apiKey': 'DeepLX 翻译密钥',
-  'translation.openai.apiKey': 'OpenAI 翻译密钥',
+  'translation.openai.apiKey': 'OpenAI 密钥（旧版）',
 }
 
 interface LocalChangeSnapshot {

@@ -2,7 +2,7 @@
  * 只生成 Android 启动闪屏，绝不改动 Adaptive Icon。
  *
  * 尺寸目录与 @capacitor/assets 的 Android splash 模板对齐；
- * 不再调用 capacitor-assets，避免它看到 logo.svg 后重写 ic_launcher*。
+ * 不再调用 capacitor-assets，避免它重写 ic_launcher*。
  */
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -16,9 +16,9 @@ const assetsDir = join(projectRoot, 'assets')
 const publicDir = join(projectRoot, 'public')
 const resRoot = join(projectRoot, 'android', 'app', 'src', 'main', 'res')
 
-const LOGO_SCALE = 0.2
-const SPLASH_BG = '#0E0F12'
-const SPLASH_BG_DARK = '#08090B'
+const LOGO_SCALE = 0.28
+const SPLASH_BG = '#FFFFFF'
+const SPLASH_BG_DARK = '#FFFFFF'
 
 /** 与 @capacitor/assets dist/platforms/android/assets.js 中的 splash 模板一致 */
 const SPLASH_TARGETS = [
@@ -140,16 +140,13 @@ async function main() {
 
   const splashSource = findSource(['splash', 'android/splash'])
   const splashDarkSource = findSource(['splash-dark', 'android/splash-dark'])
-  // 闪屏深色底：用浅色标（logo-light）；无则回退 logo-dark / logo
-  const logoSource =
-    findSource(['logo-light'], [publicDir]) ??
-    findSource(['logo-dark'], [publicDir]) ??
-    findSource(['logo'], [publicDir, assetsDir])
+  // 白底位图标（public/logo.png），与原生 splash 白底一致
+  const logoSource = findSource(['logo'], [publicDir, assetsDir])
 
   const lightSource = splashSource ?? logoSource
   const darkSource = splashDarkSource ?? splashSource ?? logoSource
   if (!lightSource || !darkSource) {
-    die('缺少源图：请提供 assets/splash(.png|.svg) 或 public/logo-light.svg')
+    die('缺少源图：请提供 assets/splash(.png|.svg) 或 public/logo.png')
   }
 
   const beforeIcons = fingerprint(listIconFiles())

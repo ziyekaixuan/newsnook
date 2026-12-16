@@ -137,7 +137,7 @@ public final class ReadAloudPlaybackService extends Service {
     private int currentOffset;
     private int baseOffset;
 
-    private String mediaTitle = "有所闻";
+    private String mediaTitle = "新闻";
     private String mediaSource = "文章朗读";
     private String mediaArtwork = "";
     private int mediaSegmentIndex;
@@ -828,7 +828,7 @@ public final class ReadAloudPlaybackService extends Service {
             "文章朗读",
             NotificationManager.IMPORTANCE_LOW
         );
-        channel.setDescription("有所闻文章朗读、锁屏和蓝牙媒体控制");
+        channel.setDescription("新闻文章朗读、锁屏和蓝牙媒体控制");
         channel.setShowBadge(false);
         manager.createNotificationChannel(channel);
     }

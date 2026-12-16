@@ -46,7 +46,7 @@ try {
   await act(async () => {
     root.render(
       React.createElement(FeedScreen, {
-        title: '有所闻',
+        title: '新闻',
         caption: '',
         articles: [],
         statuses: [],
@@ -68,7 +68,7 @@ try {
   scroller.scrollTop = 500
   assert.equal(scroller.scrollTop, 500, '前置条件：列表处于深处')
 
-  const brand = document.querySelector('button[aria-label="有所闻 - 返回顶部"]')
+  const brand = document.querySelector('button[aria-label="新闻 - 返回顶部"]')
   assert.ok(brand, '品牌区应提供回顶入口')
   await act(async () => {
     brand.dispatchEvent(new window.Event('click', { bubbles: true }))

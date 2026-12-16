@@ -84,7 +84,7 @@ interface Props {
   onLoadMore?: () => void
   onOpen: (article: Article) => void
   onBack?: () => void
-  /** 仅主今日流品牌名「有所闻」时传入；单源标题不启用 */
+  /** 仅主今日流品牌名「新闻」时传入；单源标题不启用 */
   onBrandTap?: () => void
   /** 打开本地离线搜索；与 searchTemplate 的站内联网搜索是两回事 */
   onOpenLocalSearch?: () => void
@@ -266,7 +266,7 @@ export const FeedScreen = memo(function FeedScreen({
 }: Props) {
   const isDesktop = useIsDesktop()
   const reduced = useReducedMotion()
-  const isBrandedHome = title === '有所闻'
+  const isBrandedHome = title === '新闻'
   /** 侧边栏模式 chrome：收起分类/信源栏，品牌栏让出导航触发点。 */
   const sidebarChrome = sidebarMode === true
   const useCompactCards = !isDesktop && homeFeedLayout === 'cards'
@@ -531,10 +531,8 @@ export const FeedScreen = memo(function FeedScreen({
   const sidebarOrientation = sidebarChrome
     ? (activeSourceName ?? activeCategory?.label)
     : undefined
-  /** 侧边栏模式下品牌栏口号换显当前分类名（或信源名），保持方位感；其余情况原样。 */
-  const brandTagline = sidebarChrome
-    ? (sidebarOrientation ?? '更大的世界，更好的判断')
-    : '更大的世界，更好的判断'
+  /** 侧边栏模式下品牌栏换显当前分类名（或信源名），保持方位感；其余情况不显示标语。 */
+  const brandTagline = sidebarChrome ? sidebarOrientation : undefined
 
   const swipeTransition =
     transitionMs > 0 ? `transform ${transitionMs}ms var(--ease-ink)` : 'none'
@@ -946,34 +944,36 @@ export const FeedScreen = memo(function FeedScreen({
                     }}
                     aria-label={
                       sidebarOrientation
-                        ? `有所闻 · ${sidebarOrientation} - 返回顶部`
-                        : '有所闻 - 返回顶部'
+                        ? `新闻 · ${sidebarOrientation} - 返回顶部`
+                        : '新闻 - 返回顶部'
                     }
                     className="group flex min-w-0 items-end gap-1.5 py-1 transition-opacity hover:opacity-85 active:scale-[0.99] focus:outline-hidden"
                   >
                     <BrandLogo
                       resolvedTheme={resolvedTheme}
-                      tight
-                      size={18}
-                      className="h-[18px] w-auto shrink-0 transition-transform duration-200 group-hover:scale-105 active:scale-95"
+                      size={22}
+                      className="h-[22px] w-[22px] shrink-0 transition-transform duration-200 group-hover:scale-105 active:scale-95"
                     />
-                    <span className="truncate font-display text-[13px] sm:text-[13.5px] font-normal tracking-[0.03em] text-paper-muted group-hover:text-paper transition-colors leading-none pb-[1px]">
-                      {brandTagline}
-                    </span>
-                    <span className="sr-only">有所闻</span>
+                    {brandTagline ? (
+                      <span className="truncate font-display text-[13px] sm:text-[13.5px] font-normal tracking-[0.03em] text-paper-muted group-hover:text-paper transition-colors leading-none pb-[1px]">
+                        {brandTagline}
+                      </span>
+                    ) : null}
+                    <span className="sr-only">新闻</span>
                   </button>
                 ) : (
                   <div className="flex min-w-0 items-end gap-1.5 py-1">
                     <BrandLogo
                       resolvedTheme={resolvedTheme}
-                      tight
-                      size={18}
-                      className="h-[18px] w-auto shrink-0"
+                      size={22}
+                      className="h-[22px] w-[22px] shrink-0"
                     />
-                    <span className="truncate font-display text-[13px] sm:text-[13.5px] font-normal tracking-[0.03em] text-paper-muted leading-none pb-[1px]">
-                      {brandTagline}
-                    </span>
-                    <span className="sr-only">有所闻</span>
+                    {brandTagline ? (
+                      <span className="truncate font-display text-[13px] sm:text-[13.5px] font-normal tracking-[0.03em] text-paper-muted leading-none pb-[1px]">
+                        {brandTagline}
+                      </span>
+                    ) : null}
+                    <span className="sr-only">新闻</span>
                   </div>
                 )}
                 <div className="hidden lg:flex items-center gap-2.5 pl-2.5 border-l border-haze/60">

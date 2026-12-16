@@ -17,7 +17,7 @@ export const PRODUCT_TOUR_STEPS: ProductTourStepDefinition[] = [
     id: 'welcome',
     tab: 'today',
     selector: null,
-    title: '欢迎使用有所闻',
+    title: '欢迎使用新闻',
     description:
       '一件本地优先的阅读工具：无需账号也能使用，订阅由你选择；云同步可选。接下来认识常用功能，右上角可随时跳过。',
   },
@@ -127,7 +127,7 @@ export const PRODUCT_TOUR_STEPS: ProductTourStepDefinition[] = [
     selector: tourSelector('me-about'),
     title: '继续探索',
     description:
-      '「我的」里还有字体、外观、朗读、AI、网络与代理，以及离线存储与备份。想重看引导或检查更新，打开这里的「关于有所闻」。',
+      '「我的」里还有字体、外观、朗读、AI、网络与代理，以及离线存储与备份。想重看引导或检查更新，打开这里的「关于新闻」。',
     side: 'top',
   },
 ]

@@ -328,7 +328,7 @@ try {
       assert.equal(await focused(), page.menu ? '网页工具' : '标签页', page.label + ': returning restores a visible toolbar control')
     }
     await click(toolbarMenu)
-    await clickText('返回有所闻')
+    await clickText('返回新闻')
     assert.equal(await evaluate('document.querySelector(' + JSON.stringify(workspace) + ') === null'), true)
     assert.equal(await focused(), 'opener', 'Exiting the browser restores the app opener')
     console.log('Browser workspace keyboard: search, full-page tabs/places/settings, nested confirmation and app focus restoration OK')

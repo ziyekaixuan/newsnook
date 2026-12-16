@@ -45,11 +45,11 @@ const CHAT_APP_UA = /MicroMessenger|wxwork|WeChat|Weixin|Weibo|DingTalk|\bQQ\//i
  */
 export const SHARE_CARD_BYPASS_PARAM = 'app'
 
-const SITE_NAME = '有所闻'
-const FALLBACK_TITLE = '有所闻分享'
+const SITE_NAME = '新闻'
+const FALLBACK_TITLE = '新闻分享'
 /** token 可解但抓不到真标题时的「文章位」：观感仍是一篇文章，不是站点广告 */
 const FALLBACK_ARTICLE_TITLE = '一篇文章'
-const FALLBACK_DESCRIPTION = '点击在有所闻中阅读全文'
+const FALLBACK_DESCRIPTION = '点击在新闻中阅读全文'
 
 /** 品牌兜底图：上游没有首图时也必须有图，否则微信不出大图卡 */
 export const OG_DEFAULT_IMAGE_PATH = '/og-default.png'
@@ -355,7 +355,7 @@ function renderShareMetaTags(card: ShareMeta): string {
 <meta itemprop="description" content="${description}">
 <meta itemprop="image" content="${image}">
 <meta name="description" content="${description}">
-<title>${title} - 有所闻</title>`
+<title>${title} - 新闻</title>`
 }
 
 export function renderShareCard(card: ShareMeta & { bounceUrl: string }): string {
@@ -370,7 +370,7 @@ ${renderShareMetaTags(card)}
 /**
  * 拼出这篇文章的一组 OG 值。`meta` 是现抓原文的结果，抓不到就传空对象——
  * 标题会退到 token 里带的标题，再退到「<信源名> · 一篇文章」；
- * 小字会退到 token 里带的导语，再退到「点击在有所闻中阅读全文」。
+ * 小字会退到 token 里带的导语，再退到「点击在新闻中阅读全文」。
  * 任何情况下都不会落回站点通用文案。
  */
 function composeShareMeta(
@@ -405,7 +405,7 @@ function composeShareMeta(
     ? `${sourceName ? `${sourceName} · ` : ''}${FALLBACK_ARTICLE_TITLE}`
     : FALLBACK_TITLE
 
-  // 小字同样三级：现抓的 og:description > 链接里带的导语 > 「点击在有所闻中阅读全文」。
+  // 小字同样三级：现抓的 og:description > 链接里带的导语 > 「点击在新闻中阅读全文」。
   // 上游抓取成不成功不该决定对方看不看得出这篇讲什么。
   const linkSummary = normalizeText(payload?.summary, MAX_DESCRIPTION_LENGTH)
 
@@ -479,7 +479,7 @@ function withVaryUserAgent(headers: Headers): Headers {
  * `/a/<token>` 落到 SPA 时，把 `index.html` 的站点壳 meta 换成这篇文章的 OG 标签。
  *
  * 为什么需要它：抓取端不总是认得出来——微信一类客户端会带上 `Sec-Fetch-*`
- * 伪装成真实导航，UA 判定一失手，爬虫拿到的就是站点通用文案（「有所闻 · News Nook」）。
+ * 伪装成真实导航，UA 判定一失手，爬虫拿到的就是站点通用文案（「新闻」）。
  * 改写之后，即便判定成真人，抓到的 HTML 里也是这篇文章的标题。
  *
  * 只用 token 里已有的信息，不抓上游：真人打开分享链接的这一跳不能为了卡片变慢。

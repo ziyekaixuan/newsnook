@@ -2,7 +2,7 @@
  * 本地配置备份与恢复：把本机关键配置导出成一个 JSON 文件，换机或重装时导回来。
  *
  * 与 OPML 的分工：OPML 只覆盖订阅源本身（可与其它阅读器互通）；
- * 本备份覆盖偏好、场景预设、启用信源、稍后读、已读与阅读位置，是「有所闻」自有格式。
+ * 本备份覆盖偏好、场景预设、启用信源、稍后读、已读与阅读位置，是「新闻」自有格式。
  *
  * 边界：只搬配置，不搬缓存。正文缓存、列表缓存、预存正文都可再生，不进备份文件。
  * 全程本地文件，无账号、无云同步。
@@ -174,14 +174,14 @@ export function parseBackup(text: string): BackupPayload {
   try {
     raw = JSON.parse(text)
   } catch {
-    throw new Error('不是有效的 JSON 文件，请确认选中的是「有所闻」导出的备份。')
+    throw new Error('不是有效的 JSON 文件，请确认选中的是「新闻」导出的备份。')
   }
 
   if (!isPlainObject(raw)) {
     throw new Error('备份内容不是一个对象，无法识别。')
   }
   if (raw.format !== BACKUP_FORMAT) {
-    throw new Error('这不是「有所闻」的配置备份文件（缺少 format 标记）。')
+    throw new Error('这不是「新闻」的配置备份文件（缺少 format 标记）。')
   }
 
   const version = typeof raw.version === 'number' ? raw.version : 0
@@ -402,7 +402,7 @@ export async function exportBackupFile(
   })
   const { uri } = await Filesystem.getUri({ path: filename, directory: Directory.Cache })
   await Share.share({
-    title: '有所闻 配置备份',
+    title: '新闻 配置备份',
     dialogTitle: '保存或发送备份文件',
     files: [uri],
   })

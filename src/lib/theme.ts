@@ -177,9 +177,9 @@ export function resolveTheme(mode: ThemeMode): ResolvedTheme {
   return mode === 'system' ? systemTheme() : mode
 }
 
-/** 深色 UI 用浅色标，浅色 UI 用深色标；favicon 见 public/favicon.svg */
-export function brandLogoSrc(resolved: ResolvedTheme): string {
-  return resolved === 'dark' ? '/logo-light.svg' : '/logo-dark.svg'
+/** 位图品牌标（白底红 N）深浅 UI 通用；favicon 见 public/favicon.png */
+export function brandLogoSrc(_resolved?: ResolvedTheme): string {
+  return '/logo.png'
 }
 
 let transitionTimer: ReturnType<typeof setTimeout> | undefined

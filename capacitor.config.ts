@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'com.aizeek.newsnook',
-  appName: 'News Nook',
+  appId: 'io.github.ziyekaixuan.newsnook',
+  appName: '新闻',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

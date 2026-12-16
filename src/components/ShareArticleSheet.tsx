@@ -103,7 +103,7 @@ export function ShareArticleSheet({
                   闻
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[12px] text-paper">有所闻 · NewsNook</span>
+                  <span className="block text-[12px] text-paper">新闻</span>
                   {/* 卡片里的链接可直接点开，方便自己确认这条分享是通的 */}
                   <a
                     href={shareUrl}
@@ -123,7 +123,7 @@ export function ShareArticleSheet({
           </article>
 
           <p className="font-mono text-[10px] leading-relaxed text-paper-faint">
-            链接打开后在「有所闻」网页版站内读全文
+            链接打开后在「新闻」网页版站内读全文
             {originHost ? ` · 原文来自 ${originHost}` : ''}
             <br />
             每次分享都是一条新链接，聊天里已发出的旧消息预览不会更新

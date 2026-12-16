@@ -300,7 +300,7 @@ try{
     try{await evaluate(`window.Capacitor.Plugins.SecureStore.remove({key:'browser.agent.apiKey'})`)}catch{}
     try{await evaluate(`localStorage.removeItem('newsnook.browser.agent.config.v1')`)}catch{}
     try{await evaluate(`document.querySelector('button[aria-label="关闭 AI 浏览助手"]')?.click()`)}catch{}
-    try{await evaluate(`document.querySelector('button[aria-label="返回有所闻"]')?.click()`)}catch{}
+    try{await evaluate(`document.querySelector('button[aria-label="返回新闻"]')?.click()`)}catch{}
   }
   console.log('PASS: half/full layout, BYOK, Keystore, ReAct, Markdown tables/code/links, native DOM/visual tools, tabs, approvals, collapse and stop')
 }finally{socket?.close();await new Promise(resolve=>server.close(resolve))}

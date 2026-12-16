@@ -253,7 +253,7 @@ function Harness({ recoverySession }: { recoverySession?: BrowserRecoverySession
   const [open, setOpen] = useState(true)
   return open ? <VideoSessionManagerContext.Provider value={videoManager}>
     <BrowserWorkspace recoverySession={recoverySession} onExit={() => { exits++; setOpen(false) }}/>
-  </VideoSessionManagerContext.Provider> : <div data-reader>有所闻</div>
+  </VideoSessionManagerContext.Provider> : <div data-reader>新闻</div>
 }
 async function mount(preserveStorage = false, recoverySession?: BrowserRecoverySession, strict = false, privateMode = false) {
   await act(async () => root.render(null))
@@ -861,7 +861,7 @@ try {
     nextOpen = closingOpen
     await click(button('Linux.do'))
     await click(button('网页工具'))
-    await click(button('返回有所闻', select('[role="dialog"][aria-label="网页工具"]')))
+    await click(button('返回新闻', select('[role="dialog"][aria-label="网页工具"]')))
     assert.equal(exits, 1, 'the exit action completes while an open acknowledgement is pending')
     assert.equal(closeCalls, 1)
     assert.ok(document.querySelector('[data-reader]'))
@@ -1072,7 +1072,7 @@ try {
   assert.equal(openCalls.length, 1)
   assert.deepEqual(openCalls[0].recoverySession, recovery)
   const closeCountBeforeRecoveryExit = closeCalls
-  await menu('返回有所闻')
+  await menu('返回新闻')
   assert.equal(closeCalls, closeCountBeforeRecoveryExit + 1, 'exit closes a recovery even before open acknowledges completion')
   assert.equal(document.querySelector('[aria-label="NewsNook 网页浏览器"]'), null)
   const boundsBeforeRecoveryCompletes = bounds.length
@@ -1086,7 +1086,7 @@ try {
   await click(button('Linux.do'))
   assert.equal(openCalls.length, 2)
   assert.equal(openCalls[1].recoverySession, undefined)
-  await menu('返回有所闻')
+  await menu('返回新闻')
   await act(async () => root.render(null))
   await act(async () => root.render(<React.StrictMode><BrowserLauncher/></React.StrictMode>))
   assert.equal(recoveryReads, 1)
@@ -1104,7 +1104,7 @@ try {
   assert.equal(urlCommands.length, 1, 'hot open triggers native navigate')
   assert.equal(urlCommands[0].url, 'https://example.com/hot-open')
 
-  await menu('返回有所闻')
+  await menu('返回新闻')
   assert.equal(document.querySelector('[aria-label="NewsNook 网页浏览器"]'), null)
 
   const readerUrl = 'https://example.com/article-link'
@@ -1129,8 +1129,8 @@ try {
 
   await mount()
   await visit('https://example.com/toolbar-exit')
-  const toolbarCloseBtn = select('[aria-label="浏览器控制"] button[aria-label="返回有所闻"]')
-  assert.ok(toolbarCloseBtn, 'toolbar has direct 返回有所闻 shortcut button')
+  const toolbarCloseBtn = select('[aria-label="浏览器控制"] button[aria-label="返回新闻"]')
+  assert.ok(toolbarCloseBtn, 'toolbar has direct 返回新闻 shortcut button')
   const closeCallsBeforeToolbarExit = closeCalls
   await click(toolbarCloseBtn)
   assert.equal(closeCalls, closeCallsBeforeToolbarExit + 1, 'clicking the toolbar shortcut exits the browser')

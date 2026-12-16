@@ -37,7 +37,7 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
   <g transform="translate(208 315) scale(0.26) translate(-540 -540)">
     <path fill-rule="evenodd" clip-rule="evenodd" fill="#FFFFFF" d="${markPath}"/>
   </g>
-  <text x="392" y="342" font-family="Noto Serif CJK SC" font-weight="700" font-size="150" fill="#FFFFFF">有所闻</text>
+  <text x="392" y="342" font-family="Noto Serif CJK SC" font-weight="700" font-size="150" fill="#FFFFFF">新闻</text>
   <text x="398" y="432" font-family="Noto Sans CJK SC" font-size="40" fill="#FFFFFF" fill-opacity="0.82">News Nook · 点开链接站内读全文</text>
 </svg>
 `

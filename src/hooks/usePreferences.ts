@@ -55,19 +55,9 @@ export interface PreferencesApi {
   replaceFromSync: (next: Preferences) => void
 }
 
-function resolveFallbackProvider(prefs: Preferences): Preferences['translation']['provider'] {
-  const { cloud } = prefs.translation
-  return cloud.deeplx.endpoint
-    ? 'deeplx'
-    : cloud.openai.apiKey && cloud.openai.model
-      ? 'openai'
-      : cloud.google.apiKey
-        ? 'google'
-        : cloud.azure.apiKey
-          ? 'azure'
-          : cloud.deepl.apiKey
-            ? 'deepl'
-            : 'deeplx'
+function resolveFallbackProvider(): Preferences['translation']['provider'] {
+  // 本地引擎不可用（cloud 变体）时回落免费 Google 通道，无需密钥。
+  return 'google'
 }
 
 export function usePreferences(): PreferencesApi {
@@ -85,7 +75,7 @@ export function usePreferences(): PreferencesApi {
       ...normalized,
       translation: {
         ...normalized.translation,
-        provider: resolveFallbackProvider(normalized),
+        provider: resolveFallbackProvider(),
       },
     }
   })

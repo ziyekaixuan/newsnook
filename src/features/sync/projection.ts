@@ -14,7 +14,6 @@ import { CATEGORIES, type CategoryId } from '../../sources/categories'
 import { SOURCES, type NewsSource } from '../../sources/registry'
 import type { Preferences } from '../../sources/preferences'
 import type { PresetsState } from '../../sources/presets'
-import type { CloudTranslationProviderId } from '../translation/types'
 import { fingerprintOf } from './fingerprint'
 import { entityKey, type LocalProjection, type ProjectedEntity } from './types'
 
@@ -46,28 +45,10 @@ export const DEVICE_LOCAL_SETTING_FIELDS = [
   'prestore',
 ] as const
 
-export const CLOUD_TRANSLATION_PROVIDER_IDS: CloudTranslationProviderId[] = [
-  'google',
-  'azure',
-  'deepl',
-  'deeplx',
-  'openai',
-]
-
-const NON_AI_CLOUD_PROVIDER_IDS: CloudTranslationProviderId[] = [
-  'google',
-  'azure',
-  'deepl',
-  'deeplx',
-]
-
 export const PROXY_URL_SECRET_KEY = 'proxy.url'
 
-export function translationSecretKey(provider: CloudTranslationProviderId): string {
-  return `translation.${provider}.apiKey`
-}
-
-export const LEGACY_OPENAI_SECRET_KEY = translationSecretKey('openai')
+/** 旧客户端的 OpenAI secret id；只作迁移入口，指向当前 AI 速读 Provider 的 Key。 */
+export const LEGACY_OPENAI_SECRET_KEY = 'translation.openai.apiKey'
 
 export function aiProviderSecretKey(providerId: string): string {
   return `ai.provider.${providerId}.apiKey`
@@ -91,21 +72,32 @@ export interface SecretField {
   write: (prefs: Preferences, value: string) => Preferences
 }
 
-export const SECRET_FIELDS: readonly SecretField[] = [
-  ...CLOUD_TRANSLATION_PROVIDER_IDS.map((provider) => ({
-    key: translationSecretKey(provider),
-    read: (prefs: Preferences) => prefs.translation.cloud[provider]?.apiKey ?? '',
-    write: (prefs: Preferences, value: string): Preferences => ({
-      ...prefs,
-      translation: {
-        ...prefs.translation,
-        cloud: {
-          ...prefs.translation.cloud,
-          [provider]: { ...prefs.translation.cloud[provider], apiKey: value },
-        },
+function writeAiProviderKey(prefs: Preferences, providerId: string, value: string): Preferences {
+  return {
+    ...prefs,
+    translation: {
+      ...prefs.translation,
+      ai: {
+        ...prefs.translation.ai,
+        providers: prefs.translation.ai.providers.map((provider) =>
+          provider.id === providerId ? { ...provider, apiKey: value } : provider,
+        ),
       },
-    }),
-  })),
+    },
+  }
+}
+
+export const SECRET_FIELDS: readonly SecretField[] = [
+  {
+    // legacy 迁移入口：读写都落到当前 AI 速读 Provider，不再有独立的翻译密钥字段。
+    key: LEGACY_OPENAI_SECRET_KEY,
+    read: (prefs: Preferences) =>
+      prefs.translation.ai.providers.find(
+        (provider) => provider.id === prefs.translation.ai.speedRead.providerId,
+      )?.apiKey ?? '',
+    write: (prefs: Preferences, value: string): Preferences =>
+      writeAiProviderKey(prefs, prefs.translation.ai.speedRead.providerId, value),
+  },
   {
     key: PROXY_URL_SECRET_KEY,
     read: (prefs: Preferences) => prefs.proxy.proxyUrl ?? '',
@@ -172,12 +164,12 @@ export function applySecrets(prefs: Preferences, values: Record<string, string>)
   return next
 }
 
-/** 旧客户端只有 translation.openai.apiKey；新动态 Secret 缺失时再定向补到当前 AI 翻译 Provider。 */
+/** 旧客户端只有 translation.openai.apiKey；新动态 Secret 缺失时再定向补到当前 AI 速读 Provider。 */
 export function applyLegacyOpenAiSecretFallback(
   prefs: Preferences,
   values: Record<string, string>,
 ): Preferences {
-  const selectedId = prefs.translation.ai.translation.providerId
+  const selectedId = prefs.translation.ai.speedRead.providerId
   const selectedKey = aiProviderSecretKey(selectedId)
   const legacyValue = values[LEGACY_OPENAI_SECRET_KEY]
   if (typeof legacyValue !== 'string' || !legacyValue || typeof values[selectedKey] === 'string') {
@@ -310,20 +302,14 @@ function projectCategories(target: LocalProjection, input: ProjectionInput): voi
   })
 }
 
-/** 翻译设置去掉所有 API Key：密钥单独作为 secret 实体走加密通道 */
+/** 翻译设置去掉所有 API Key：密钥单独作为 secret 实体走加密通道；不再投影 cloud 配置。 */
 function translationSetting(prefs: Preferences): unknown {
-  const mirrored = normalizeTranslationPrefs(prefs.translation)
-  const cloud: Record<string, unknown> = {}
-  for (const provider of CLOUD_TRANSLATION_PROVIDER_IDS) {
-    const config = mirrored.cloud[provider]
-    cloud[provider] = { ...config, apiKey: '' }
-  }
+  const normalized = normalizeTranslationPrefs(prefs.translation)
   return {
-    ...mirrored,
-    cloud,
+    ...normalized,
     ai: {
-      ...mirrored.ai,
-      providers: mirrored.ai.providers.map((provider) => ({ ...provider, apiKey: '' })),
+      ...normalized.ai,
+      providers: normalized.ai.providers.map((provider) => ({ ...provider, apiKey: '' })),
     },
   }
 }
@@ -358,26 +344,19 @@ function projectSettings(target: LocalProjection, input: ProjectionInput): void 
 }
 
 /**
- * Secret 投影：动态 AI Provider 各自独立；同时镜像当前 AI 翻译 Key 到旧 secret id，
- * 让旧客户端继续可用。AI 速读的独立模型只在新协议字段中生效。
+ * Secret 投影：动态 AI Provider 各自独立；同时镜像当前 AI 速读 Key 到旧 secret id，
+ * 让旧客户端继续可用。免费 Google/Microsoft 翻译不需要密钥，不产生 secret。
  */
 function projectSecrets(target: LocalProjection, input: ProjectionInput): void {
   const { prefs } = input
   const translation = normalizeTranslationPrefs(prefs.translation)
-
-  for (const provider of NON_AI_CLOUD_PROVIDER_IDS) {
-    const apiKey = translation.cloud[provider]?.apiKey ?? ''
-    if (!apiKey) continue
-    project(target, 'secret', translationSecretKey(provider), { value: apiKey })
-  }
 
   for (const provider of translation.ai.providers) {
     if (!provider.apiKey) continue
     project(target, 'secret', aiProviderSecretKey(provider.id), { value: provider.apiKey })
   }
 
-  const selectedAiConfig = resolveAiFeatureConfig(translation, 'translation')
-  const legacyOpenAiKey = selectedAiConfig.apiKey || translation.cloud.openai.apiKey
+  const legacyOpenAiKey = resolveAiFeatureConfig(translation, 'speedRead').apiKey
   if (legacyOpenAiKey) {
     project(target, 'secret', LEGACY_OPENAI_SECRET_KEY, { value: legacyOpenAiKey })
   }

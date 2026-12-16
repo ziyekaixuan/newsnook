@@ -14,7 +14,6 @@ import { OpenInAppBanner } from './components/OpenInAppBanner'
 import { DesktopSidebar } from './components/DesktopSidebar'
 import { NavDrawer } from './components/NavDrawer'
 import { NavDrawerOpenContext } from './lib/navDrawerContext'
-import { SupportSheet } from './features/support/SupportSheet'
 import { TabBar, type TabKey } from './components/TabBar'
 import { SchemeOnboardingPrompt } from './components/SchemeOnboardingPrompt'
 import { SyncOnboardingPrompt } from './features/account/SyncOnboardingPrompt'
@@ -405,7 +404,6 @@ export default function App() {
   const [todayPullRefreshSeq, setTodayPullRefreshSeq] = useState(0)
   const [navDrawerOpen, setNavDrawerOpen] = useState(false)
   const openNavDrawerFromChrome = useCallback(() => setNavDrawerOpen(true), [])
-  const [supportOpen, setSupportOpen] = useState(false)
   const isWide = useIsWide()
   /** 侧边栏模式 chrome：设备设置且移动端布局；桌面保留常驻侧栏。 */
   const sidebarChrome = Boolean(prefs.sidebarMode) && !isWide
@@ -1488,11 +1486,10 @@ export default function App() {
   )
 
   const aiSummary = useMemo(() => {
-    const { providers, translation, speedRead } = prefs.translation.ai
-    const translationModel = translation.model.trim() || '未选模型'
+    const { providers, speedRead } = prefs.translation.ai
     const speedReadModel = speedRead.model.trim() || '未选模型'
     const ttsCount = providers.filter((provider) => provider.capabilities.tts).length
-    return `${providers.length} 个提供商 · 翻译 ${translationModel} · 速读 ${speedReadModel} · TTS ${ttsCount}`
+    return `${providers.length} 个提供商 · 速读 ${speedReadModel} · TTS ${ttsCount}`
   }, [prefs.translation.ai])
 
   const readAloudSummary = useMemo(
@@ -1596,7 +1593,6 @@ export default function App() {
               setSettingsRoute(null)
             }
           }}
-          onOpenAiSettings={() => setSettingsRoute({ name: 'ai', returnTo: 'translation' })}
         />
       )
     }
@@ -1929,7 +1925,6 @@ export default function App() {
           onOpenUpdateTrack={appUpdate.onOpenTrackPicker}
           onOpenChangelog={() => setSettingsRoute({ name: 'changelog' })}
           onOpenLicenses={() => setSettingsRoute({ name: 'licenses' })}
-          onOpenSupport={() => setSupportOpen(true)}
           onReplayTour={replayProductTour}
           flavorSwitchSupported={appUpdate.supported}
           currentFlavorLabel={appUpdate.currentFlavor === 'local' ? '离线翻译版' : '云端版'}
@@ -2229,7 +2224,6 @@ export default function App() {
     sourcesCollapsed: Boolean(prefs.sourceSectionCollapsed),
     onToggleSourcesCollapsed: () =>
       update((prev) => setSourceSectionCollapsed(prev, !prev.sourceSectionCollapsed)),
-    onOpenSupport: () => setSupportOpen(true),
   }
 
   return (
@@ -2338,12 +2332,10 @@ export default function App() {
 
       <DlnaCastBanner />
 
-      <SupportSheet open={supportOpen} onClose={() => setSupportOpen(false)} />
-
       {sidebarChrome && !activeSiteId && (
         <NavDrawer
           open={navDrawerOpen}
-          edgeEnabled={mainSurfaceVisible && !settingsRoute && !eggOpen && !supportOpen && !focusSource && tab === 'today'}
+          edgeEnabled={mainSurfaceVisible && !settingsRoute && !eggOpen && !focusSource && tab === 'today'}
           onClose={() => setNavDrawerOpen(false)}
           onOpen={() => setNavDrawerOpen(true)}
           onExitSidebarMode={() => {

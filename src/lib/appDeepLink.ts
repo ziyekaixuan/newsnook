@@ -6,7 +6,7 @@
  * Android 壳在 `AndroidManifest.xml` 里为两种形式都注册了 VIEW intent-filter，
  * App 侧经 Capacitor 的 launchUrl / appUrlOpen 拿到 URL 后在这里还原 token。
  *
- * 网页落地页据此给 Android 用户一条「在有所闻 App 中打开」的引导：
+ * 网页落地页据此给 Android 用户一条「在新闻 App 中打开」的引导：
  * Chromium 系浏览器用 `intent://`（不带 fallback，未安装时点击无事发生，
  * 继续网页阅读，不强跳应用商店），其余浏览器退回自定义 scheme。
  * 微信内置浏览器禁止唤起第三方 App，引导条干脆不出现。全程无后端、无安装探测。
@@ -21,7 +21,7 @@ import {
 } from './shareToken'
 
 /** 与 android/app/build.gradle 的 applicationId、capacitor.config.ts 的 appId 同源 */
-export const ANDROID_APP_ID = 'com.aizeek.newsnook'
+export const ANDROID_APP_ID = 'io.github.ziyekaixuan.newsnook'
 export const APP_LINK_SCHEME = 'newsnook'
 
 const SCHEME_SHARE_PREFIX = `${APP_LINK_SCHEME}:/${SHARE_PATH_PREFIX}`

@@ -31,7 +31,7 @@ function Scene() {
   }, [mgr,scene])
   return <div style={{minHeight:'100vh',background:'#f5f5f2',color:'#282b30',padding:'0 0 80px',fontFamily:'system-ui,sans-serif'}}>
     <header style={{height:57,background:'#fff',borderBottom:'1px solid #e7e5e0',display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0 20px'}}>
-       <strong style={{fontFamily:'serif',fontSize:21}}>有所闻</strong><nav style={{display:'flex',gap:15}}><button onClick={()=>setTab('阅读')}>阅读</button><button onClick={()=>setTab('发现')}>发现</button></nav>
+       <strong style={{fontFamily:'serif',fontSize:21}}>新闻</strong><nav style={{display:'flex',gap:15}}><button onClick={()=>setTab('阅读')}>阅读</button><button onClick={()=>setTab('发现')}>发现</button></nav>
     </header>
     <article style={{width:'min(750px,calc(100% - 32px))',margin:'40px auto 0'}}>
       <div style={{fontSize:11,color:'#8d8074',marginBottom:12}}>影像 · 发现</div>

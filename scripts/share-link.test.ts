@@ -100,7 +100,7 @@ assert.equal(
 )
 
 // 2g. 导语是节选，超长按上限截断（末尾补省略号）而不是整段丢弃：
-//     卡片小字宁可短一点，也不该退回「点击在有所闻中阅读全文」
+//     卡片小字宁可短一点，也不该退回「点击在新闻中阅读全文」
 const longSummary = '导'.repeat(MAX_TOKEN_SUMMARY_LENGTH + 40)
 const longSummaryDecoded = decodeShareToken(encodeShareToken({ ...payload, summary: longSummary }))
 assert.equal(longSummaryDecoded?.summary?.length, MAX_TOKEN_SUMMARY_LENGTH, '导语应截到上限')

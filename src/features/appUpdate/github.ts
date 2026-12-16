@@ -2,11 +2,6 @@ import { CapacitorHttp } from '@capacitor/core'
 
 import { selectPreferredAbi } from './abi'
 import {
-  fetchUpdateManifest,
-  releaseFromUpdateManifest,
-  updateCheckFromManifest,
-} from './cdn'
-import {
   isNewerVersion,
   isValidVersion,
   normalizeTagVersion,
@@ -84,9 +79,9 @@ export function truncateReleaseNotes(body: string | null | undefined, maxLines =
   return `${lines.slice(0, maxLines).join('\n')}\n…`
 }
 
-const RELEASES_LATEST = 'https://api.github.com/repos/t59688/newsnook/releases/latest'
-const RELEASES_LIST = 'https://api.github.com/repos/t59688/newsnook/releases?per_page=100'
-const RELEASES_TAG_PREFIX = 'https://api.github.com/repos/t59688/newsnook/releases/tags/'
+const RELEASES_LATEST = 'https://api.github.com/repos/ziyekaixuan/newsnook/releases/latest'
+const RELEASES_LIST = 'https://api.github.com/repos/ziyekaixuan/newsnook/releases?per_page=100'
+const RELEASES_TAG_PREFIX = 'https://api.github.com/repos/ziyekaixuan/newsnook/releases/tags/'
 
 const GITHUB_HEADERS = {
   Accept: 'application/vnd.github+json',
@@ -95,7 +90,7 @@ const GITHUB_HEADERS = {
 
 export function releaseTagUrl(version: string): string {
   const normalized = normalizeTagVersion(version)
-  return `https://github.com/t59688/newsnook/releases/tag/v${normalized}`
+  return `https://github.com/ziyekaixuan/newsnook/releases/tag/v${normalized}`
 }
 
 async function fetchReleaseNotesFromGitHub(version: string): Promise<ReleaseNotesResult> {
@@ -123,21 +118,10 @@ async function fetchReleaseNotesFromGitHub(version: string): Promise<ReleaseNote
   }
 }
 
-/** 当前版本说明优先读取其所属发布通道的 R2 manifest，历史版本回退 GitHub tag。 */
+/** 版本说明直走 fork 的 GitHub Release tag。 */
 export async function fetchReleaseNotes(version: string): Promise<ReleaseNotesResult> {
   const normalized = normalizeTagVersion(version)
-  const track = releaseTrackForVersion(normalized)
-  if (!track) return { status: 'error', message: '版本号无效' }
-
-  const cdn = await fetchUpdateManifest(track)
-  if (cdn.status === 'ok' && cdn.manifest.version === normalized) {
-    const body = cdn.manifest.notes.trim()
-    if (!body) {
-      return { status: 'empty', version: normalized, tagName: cdn.manifest.tagName }
-    }
-    return { status: 'ok', version: normalized, tagName: cdn.manifest.tagName, body }
-  }
-
+  if (!releaseTrackForVersion(normalized)) return { status: 'error', message: '版本号无效' }
   return fetchReleaseNotesFromGitHub(normalized)
 }
 
@@ -252,17 +236,13 @@ async function fetchLatestReleaseFromGitHub(
   }
 }
 
-/** R2 是权威主源；主源不可用时按同一发布通道回退 GitHub。 */
+/** 更新检查直走 fork 的 GitHub Releases（stable 取 latest，beta 取列表中最新 prerelease）。 */
 export async function fetchLatestRelease(
   localVersion: string,
   flavor: PackageFlavor,
   track: UpdateTrack,
   supportedAbis: readonly AndroidAbi[] = [],
 ): Promise<UpdateCheckResult> {
-  const cdn = await fetchUpdateManifest(track)
-  if (cdn.status === 'ok') {
-    return updateCheckFromManifest(cdn.manifest, localVersion, flavor, supportedAbis)
-  }
   return fetchLatestReleaseFromGitHub(localVersion, flavor, track, supportedAbis)
 }
 
@@ -350,23 +330,13 @@ async function fetchReleaseApkForFlavorFromGitHub(
   }
 }
 
-/** 当前通道最新版本优先走 R2；R2 不保留历史，历史包切换回退 GitHub。 */
+/** 变体 APK 直走 fork 的 GitHub Release tag 资产。 */
 export async function fetchReleaseApkForFlavor(
   version: string,
   flavor: PackageFlavor,
   supportedAbis: readonly AndroidAbi[] = [],
 ): Promise<FetchReleaseApkResult> {
   const normalized = normalizeTagVersion(version)
-  const track = releaseTrackForVersion(normalized)
-  if (!track) return { status: 'error', message: '版本号无效' }
-
-  const cdn = await fetchUpdateManifest(track)
-  if (cdn.status === 'ok' && cdn.manifest.version === normalized) {
-    return {
-      status: 'ok',
-      release: releaseFromUpdateManifest(cdn.manifest, flavor, supportedAbis),
-    }
-  }
-
+  if (!releaseTrackForVersion(normalized)) return { status: 'error', message: '版本号无效' }
   return fetchReleaseApkForFlavorFromGitHub(normalized, flavor, supportedAbis)
 }

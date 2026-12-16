@@ -92,11 +92,11 @@ function buildMeta(model: string | undefined, withDate: boolean): string {
 
 function brandBlock(lightLogo: boolean): string {
   const src = getShareLogoSrc(lightLogo)
-  return `<div class="brand"><span class="logo"><img src="${src}" alt="" width="38" height="38" /></span><div class="bt"><b>有所闻 · NewsNook</b><i>本地优先 · 无算法推荐新闻阅读</i></div></div>`
+  return `<div class="brand"><span class="logo"><img src="${src}" alt="" width="38" height="38" /></span><div class="bt"><b>新闻</b><i>本地优先 · 无算法推荐新闻阅读</i></div></div>`
 }
 
 function footerBlock(lightLogo: boolean, dateCn: string): string {
-  return `<footer class="foot">${brandBlock(lightLogo)}<div class="from-col"><span class="from-chip">来自有所闻</span><span class="date">${dateCn} · AI 速读</span></div></footer>`
+  return `<footer class="foot">${brandBlock(lightLogo)}<div class="from-col"><span class="from-chip">来自新闻</span><span class="date">${dateCn} · AI 速读</span></div></footer>`
 }
 
 function pad2(n: number): string {
@@ -127,7 +127,7 @@ function buildWarmPaper(
 
   return `<article class="card v1">
     <div class="v1-top"><span class="tag-red">AI 速读</span></div>
-    <div class="seal" aria-hidden="true"><span class="seal-stack">${verticalSealHtml('有所闻', 'seal-char')}</span></div>
+    <div class="seal" aria-hidden="true"><span class="seal-stack">${verticalSealHtml('新闻', 'seal-char')}</span></div>
     <h1>${title}</h1>
     <p class="meta">${escapeHtml(meta)}</p>
     <hr class="v1-rule">
@@ -245,8 +245,8 @@ function buildJournal(
     </section>
     <div class="strip">
       ${brandBlock(false)}
-      <div class="m4"><b>来自有所闻</b> · ${dateCn} · AI 速读</div>
-      <div class="stamp" aria-hidden="true"><span class="stamp-stack">${verticalSealHtml('有所闻', 'stamp-char')}</span></div>
+      <div class="m4"><b>来自新闻</b> · ${dateCn} · AI 速读</div>
+      <div class="stamp" aria-hidden="true"><span class="stamp-stack">${verticalSealHtml('新闻', 'stamp-char')}</span></div>
     </div>
   </article>`
 }

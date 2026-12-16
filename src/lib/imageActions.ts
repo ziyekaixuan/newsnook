@@ -3,7 +3,7 @@ import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import { Media } from '@capacitor-community/media'
 
-const ALBUM_NAME = '有所闻'
+const ALBUM_NAME = '新闻'
 const BROWSER_UA =
   'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36'
 
@@ -151,11 +151,11 @@ async function ensureAndroidAlbumId(): Promise<string> {
     albums = (await Media.getAlbums()).albums
     album = matchAlbum(albums)
   }
-  if (!album) throw new Error('无法创建相册 有所闻')
+  if (!album) throw new Error('无法创建相册 新闻')
   return album.identifier
 }
 
-/** 保存到系统相册（Android：有所闻 相册；Web：触发下载） */
+/** 保存到系统相册（Android：新闻 相册；Web：触发下载） */
 export async function saveImageToGallery(url: string): Promise<void> {
   const prepared = await prepareImage(url)
 

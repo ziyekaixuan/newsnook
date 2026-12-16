@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Fallback / docs: adaptive icon uses drawable gradient background -->
-    <color name="ic_launcher_background">#0188FE</color>
+    <!-- Fallback / docs: adaptive icon uses white drawable background -->
+    <color name="ic_launcher_background">#FFFFFF</color>
 </resources>

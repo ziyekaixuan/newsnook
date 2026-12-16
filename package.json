@@ -1,7 +1,7 @@
 {
   "name": "web",
   "private": true,
-  "version": "1.9.4",
+  "version": "1.9.5",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "workspaces": [
@@ -91,7 +91,6 @@
     "test:translation": "rolldown scripts/translation-service.test.ts --platform=node --format=esm --file=node_modules/.cache/newsnook/translation-service.test.mjs && node node_modules/.cache/newsnook/translation-service.test.mjs && node --import tsx scripts/reader-translation-mode.test.tsx",
     "test:read-aloud": "npx tsx scripts/read-aloud.test.ts",
     "test:feed-translation": "npx tsx scripts/feed-translation.test.ts",
-    "test:deeplx": "npx tsx scripts/deeplx-provider.test.ts",
     "test:openai": "npx tsx scripts/openai-provider.test.ts",
     "test:detect-language": "rolldown scripts/detect-language.test.ts --platform=node --format=esm --file=node_modules/.cache/newsnook/detect-language.test.mjs && node node_modules/.cache/newsnook/detect-language.test.mjs",
     "test:chinese-variant": "rolldown scripts/chinese-variant.test.ts --platform=node --format=esm --file=node_modules/.cache/newsnook/chinese-variant.test.mjs && node node_modules/.cache/newsnook/chinese-variant.test.mjs",
@@ -124,7 +123,6 @@
     "test:eink": "npx tsx scripts/eink-mode.test.ts",
     "test:sidebar-mode": "npx tsx scripts/sidebar-mode.test.ts && node --import tsx scripts/sidebar-mode-drawer.test.tsx && node --import tsx scripts/drawer-handoff.test.tsx",
     "test:feed-scroll-top": "node --import tsx scripts/feed-scroll-to-top.test.tsx",
-    "test:support-sheet": "node --import tsx scripts/support-sheet.test.tsx",
     "test:native-fullscreen": "npx tsx scripts/native-fullscreen.test.ts",
     "test:battery-status": "npx tsx scripts/battery-status.test.ts",
     "test:theme": "npx tsx scripts/theme-schemes.test.ts && npx tsx scripts/status-bar-surface.test.tsx",

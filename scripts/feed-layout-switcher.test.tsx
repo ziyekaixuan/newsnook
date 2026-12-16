@@ -102,7 +102,7 @@ let feedLayoutChanged: string | null = null
 await act(async () => {
   root.render(
     <FeedScreen
-      title="有所闻"
+      title="新闻"
       caption="科技资讯"
       articles={[]}
       statuses={[]}
@@ -132,11 +132,11 @@ await act(async () => {
 })
 assert.equal(feedLayoutChanged, 'classic', '在 FeedScreen 顶部点击列表选项应触发布局变更')
 
-// 验证无论卡片还是列表模式，顶部均统一保持品牌标题与「更大的世界，更好的判断」标语
+// 验证无论卡片还是列表模式，顶部均统一保持品牌标题，且不再展示旧标语
 await act(async () => {
   root.render(
     <FeedScreen
-      title="有所闻"
+      title="新闻"
       caption="科技资讯"
       articles={[]}
       statuses={[]}
@@ -154,14 +154,14 @@ await act(async () => {
 })
 
 assert.ok(
-  container.textContent?.includes('更大的世界，更好的判断'),
-  '经典列表模式下顶部标语「更大的世界，更好的判断」也必须始终展示',
+  !container.textContent?.includes('更大的世界，更好的判断'),
+  '经典列表模式下顶部不应再展示旧标语',
 )
 
 await act(async () => {
   root.render(
     <FeedScreen
-      title="有所闻"
+      title="新闻"
       caption="科技资讯"
       articles={[]}
       statuses={[]}
@@ -179,18 +179,18 @@ await act(async () => {
 })
 
 assert.ok(
-  container.textContent?.includes('更大的世界，更好的判断'),
-  '卡片模式下顶部标语「更大的世界，更好的判断」也必须始终展示',
+  !container.textContent?.includes('更大的世界，更好的判断'),
+  '卡片模式下顶部不应再展示旧标语',
 )
 
-// 验证顶部品牌区域视觉平衡设计：使用紧贴图形边界的 tight logo 与底部对齐
-const brandButton = container.querySelector('button[aria-label="有所闻 - 返回顶部"]')
+// 验证顶部品牌区域视觉平衡设计：使用位图 logo 与底部对齐
+const brandButton = container.querySelector('button[aria-label="新闻 - 返回顶部"]')
 assert.ok(brandButton, '顶部应渲染返回顶部的品牌按钮')
 assert.ok(brandButton.className.includes('items-end'), '品牌按钮内 Logo 与标语应底部对齐')
 assert.ok(brandButton.className.includes('gap-1.5'), '品牌按钮内 Logo 与标语间距应紧凑平衡')
 assert.ok(
-  brandButton.querySelector('svg[data-brand-logo="tight"]'),
-  '品牌按钮内应使用精确贴合图形边界的 tight BrandLogo',
+  brandButton.querySelector('img[data-brand-logo="bitmap"]'),
+  '品牌按钮内应使用位图 BrandLogo',
 )
 
 console.log('feed-layout-switcher: ok')

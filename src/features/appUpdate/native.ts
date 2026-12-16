@@ -19,7 +19,6 @@ type AppUpdatePlugin = {
     sha256?: string
     size?: number
     versionCode?: number
-    deltas?: import('./types').UpdateDelta[]
   }): Promise<{ downloadId: number }>
   getDownloadStatus(options: {
     downloadId: number
@@ -28,10 +27,6 @@ type AppUpdatePlugin = {
   addListener(
     eventName: 'downloadComplete',
     listenerFunc: (payload: { downloadId: number }) => void,
-  ): Promise<PluginListenerHandle>
-  addListener(
-    eventName: 'downloadRedirected',
-    listenerFunc: (payload: { fromDownloadId: number; toDownloadId: number }) => void,
   ): Promise<PluginListenerHandle>
   addListener(
     eventName: 'downloadFailed',

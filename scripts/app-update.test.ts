@@ -18,12 +18,6 @@ import {
 } from '../src/features/appUpdate/github'
 import { normalizeSupportedAbis, selectPreferredAbi } from '../src/features/appUpdate/abi'
 import {
-  manifestUrl,
-  parseUpdateManifest,
-  releaseFromUpdateManifest,
-  updateCheckFromManifest,
-} from '../src/features/appUpdate/cdn'
-import {
   resolveOppositeFlavor,
   selectEligibleUpdateResult,
 } from '../src/features/appUpdate/service'
@@ -35,7 +29,6 @@ import {
   SNOOZE_MS,
   RESUME_CHECK_INTERVAL_MS,
 } from '../src/features/appUpdate/gate'
-import { deltaFileName, selectHistory } from './android-delta-release.mjs'
 import {
   androidVersionCodeForRelease,
   parseReleaseVersion,
@@ -144,7 +137,7 @@ assert.deepEqual(
   },
 )
 
-assert.equal(releaseTagUrl('1.8.7-beta.2'), 'https://github.com/t59688/newsnook/releases/tag/v1.8.7-beta.2')
+assert.equal(releaseTagUrl('1.8.7-beta.2'), 'https://github.com/ziyekaixuan/newsnook/releases/tag/v1.8.7-beta.2')
 const notes = truncateReleaseNotes('a\nb\nc\nd\ne\nf\ng\nh\ni\nj')
 assert.equal(notes.split('\n').length, 9)
 assert.ok(notes.endsWith('…'))
@@ -213,173 +206,24 @@ assert.match(updateHookSource, /origin: 'auto'/)
 assert.match(updateHookSource, /origin: 'manual'/)
 assert.match(updateHookSource, /resolveSupportedAbis\(target\)/)
 assert.match(updateHookSource, /fetchReleaseApkForFlavor\(__APP_VERSION__, target, supportedAbis\)/)
-const notifierSource = readFileSync(new URL('../android/app/src/main/java/com/aizeek/newsnook/AppUpdateDownloadNotifier.java', import.meta.url), 'utf8')
-assert.match(notifierSource, /void assembling\(\)/)
-assert.match(notifierSource, /正在校验并合成安装包/)
 
 console.log('✓ asset / gate ok')
 
-console.log('--- app-update R2 channel manifests ---')
+console.log('--- app-update fork GitHub source ---')
 
-assert.equal(
-  manifestUrl('stable'),
-  'https://news-update.aizeek.com/newsnook/stable/latest.json',
+const githubSource = readFileSync(
+  new URL('../src/features/appUpdate/github.ts', import.meta.url),
+  'utf8',
 )
-assert.equal(manifestUrl('beta'), 'https://news-update.aizeek.com/newsnook/beta/latest.json')
+assert.match(githubSource, /api\.github\.com\/repos\/ziyekaixuan\/newsnook\/releases/)
+assert.doesNotMatch(githubSource, /t59688|news-update\.aizeek\.com|from '\.\/cdn'/)
+const serviceSource = readFileSync(
+  new URL('../src/features/appUpdate/service.ts', import.meta.url),
+  'utf8',
+)
+assert.doesNotMatch(serviceSource, /deltas|downloadRedirected/)
 
-const cdnHash = 'b'.repeat(64)
-const sourceHash = 'a'.repeat(64)
-const patchHash = 'c'.repeat(64)
-const patchName = deltaFileName(sourceHash, cdnHash)
-const stableDelta = {
-  algorithm: 'gdiff-gzip-v1',
-  fromSha256: sourceHash,
-  fileName: patchName,
-  url: `https://news-update.aizeek.com/newsnook/stable/deltas/${patchName}`,
-  sha256: patchHash,
-  size: 58,
-}
-assert.equal(patchName, `delta-${sourceHash}-${cdnHash}.gdiff.gz`)
-assert.deepEqual(selectHistory([
-  { tag_name: 'v1.8.7-beta.1', prerelease: true },
-  { tag_name: 'v1.8.7-beta.3', prerelease: true },
-  { tag_name: 'v1.8.7-beta.2', prerelease: true },
-  { tag_name: 'v1.8.7', prerelease: false },
-], '1.8.7-beta.4', 'beta', 2).map((x) => x.tag_name), [
-  'v1.8.7-beta.3', 'v1.8.7-beta.2',
-])
-const stableManifest = parseUpdateManifest(
-  {
-    schemaVersion: 2,
-    track: 'stable',
-    version: '1.8.7',
-    versionCode: androidVersionCode('1.8.7'),
-    tagName: 'v1.8.7',
-    publishedAt: '2026-09-19T00:00:00Z',
-    notes: 'stable notes',
-    packages: {
-      cloud: {
-        fileName: 'newsnook-1.8.7-cloud-release.apk',
-        url: 'https://news-update.aizeek.com/newsnook/stable/newsnook-1.8.7-cloud-release.apk',
-        sha256: cdnHash,
-        size: 123,
-        deltas: [stableDelta],
-      },
-      local: {
-        fileName: 'newsnook-1.8.7-local-release.apk',
-        url: 'https://news-update.aizeek.com/newsnook/stable/newsnook-1.8.7-local-release.apk',
-        sha256: cdnHash,
-        size: 456,
-        deltas: [stableDelta],
-        abis: {
-          'arm64-v8a': {
-            fileName: 'newsnook-1.8.7-local-arm64-v8a-release.apk',
-            url: 'https://news-update.aizeek.com/newsnook/stable/newsnook-1.8.7-local-arm64-v8a-release.apk',
-            sha256: cdnHash,
-            size: 222,
-            deltas: [stableDelta],
-          },
-          x86_64: {
-            fileName: 'newsnook-1.8.7-local-x86_64-release.apk',
-            url: 'https://news-update.aizeek.com/newsnook/stable/newsnook-1.8.7-local-x86_64-release.apk',
-            sha256: cdnHash,
-            size: 111,
-          },
-        },
-      },
-    },
-  },
-  'stable',
-)
-assert.ok(stableManifest)
-if (stableManifest) {
-  assert.equal(releaseFromUpdateManifest(stableManifest, 'cloud').deltas?.[0]?.sha256, patchHash)
-  assert.equal(releaseFromUpdateManifest(stableManifest, 'local', ['arm64-v8a']).deltas?.[0]?.sha256, patchHash)
-  const release = releaseFromUpdateManifest(stableManifest, 'local')
-  assert.equal(release.apkFileName, 'newsnook-1.8.7-local-release.apk')
-  const arm64Release = releaseFromUpdateManifest(stableManifest, 'local', ['arm64-v8a'])
-  assert.equal(arm64Release.apkFileName, 'newsnook-1.8.7-local-arm64-v8a-release.apk')
-  assert.equal(arm64Release.abi, 'arm64-v8a')
-  const preferredX64 = releaseFromUpdateManifest(stableManifest, 'local', ['x86_64', 'arm64-v8a'])
-  assert.equal(preferredX64.apkFileName, 'newsnook-1.8.7-local-x86_64-release.apk')
-  const fallbackUniversal = releaseFromUpdateManifest(stableManifest, 'local', ['x86'])
-  assert.equal(fallbackUniversal.apkFileName, 'newsnook-1.8.7-local-release.apk')
-  assert.equal(fallbackUniversal.abi, undefined)
-  assert.equal(release.flavor, 'local')
-  assert.equal(release.track, 'stable')
-  assert.equal(release.subscriptionTrack, 'stable')
-  assert.equal(updateCheckFromManifest(stableManifest, '1.8.6', 'cloud').status, 'available')
-  assert.equal(updateCheckFromManifest(stableManifest, '1.8.7-beta.4', 'cloud').status, 'available')
-  const malformed = (deltas: unknown) => parseUpdateManifest({
-    ...stableManifest,
-    packages: {
-      ...stableManifest.packages,
-      cloud: { ...stableManifest.packages.cloud, deltas },
-    },
-  }, 'stable')
-  assert.equal(malformed([{ ...stableDelta, url: `https://example.com/${patchName}` }]), null)
-  assert.equal(malformed([{ ...stableDelta, url: stableDelta.url.replace('/stable/', '/beta/') }]), null)
-  assert.equal(malformed([{ ...stableDelta, fileName: '../escape.gdiff.gz' }]), null)
-  assert.equal(malformed([{ ...stableDelta, algorithm: 'unsupported' }]), null)
-  assert.equal(malformed([{ ...stableDelta, fromSha256: cdnHash }]), null)
-  assert.equal(malformed([{ ...stableDelta, sha256: 'invalid' }]), null)
-  assert.equal(malformed([stableDelta, stableDelta]), null)
-  assert.equal(malformed(new Array(17).fill(stableDelta)), null)
-  assert.equal(malformed(undefined)?.packages.cloud.deltas, undefined)
-}
-
-const betaManifest = parseUpdateManifest(
-  {
-    schemaVersion: 2,
-    track: 'beta',
-    version: '1.8.8-beta.2',
-    versionCode: androidVersionCode('1.8.8-beta.2'),
-    tagName: 'v1.8.8-beta.2',
-    notes: 'beta notes',
-    packages: {
-      cloud: {
-        fileName: 'newsnook-1.8.8-beta.2-cloud-release.apk',
-        url: 'https://news-update.aizeek.com/newsnook/beta/newsnook-1.8.8-beta.2-cloud-release.apk',
-        sha256: cdnHash,
-        size: 123,
-      },
-      local: {
-        fileName: 'newsnook-1.8.8-beta.2-local-release.apk',
-        url: 'https://news-update.aizeek.com/newsnook/beta/newsnook-1.8.8-beta.2-local-release.apk',
-        sha256: cdnHash,
-        size: 456,
-      },
-    },
-  },
-  'beta',
-)
-assert.ok(betaManifest)
-assert.equal(parseUpdateManifest(betaManifest, 'stable'), null)
-assert.equal(
-  parseUpdateManifest(
-    {
-      ...(stableManifest ?? {}),
-      versionCode: androidVersionCode('1.8.7-beta.1'),
-    },
-    'stable',
-  ),
-  null,
-  'manifest versionCode 必须与 version 严格一致',
-)
-
-// manifest track 与版本/URL 必须一致，防止 beta 清单误指向 stable 或反之。
-assert.equal(
-  parseUpdateManifest(
-    {
-      ...betaManifest,
-      track: 'stable',
-    },
-    'stable',
-  ),
-  null,
-)
-
-console.log('✓ R2 channel manifests ok')
+console.log('✓ fork GitHub source ok')
 
 console.log('--- app-update flavor switch / GitHub release semantics ---')
 
@@ -597,7 +441,7 @@ const betaDoesNotFallbackWhenBetaCheckFails = selectEligibleUpdateResult('1.8.6'
     ...stableAvailable,
     localVersion: '1.8.6',
   },
-  { status: 'error', message: 'beta CDN temporary failure' },
+  { status: 'error', message: 'beta GitHub temporary failure' },
 ])
 assert.equal(betaDoesNotFallbackWhenBetaCheckFails.status, 'error')
 
@@ -712,8 +556,11 @@ assert.match(appUpdatePluginSource, /startProgressPolling/)
 assert.match(appUpdatePluginSource, /ensureNotifier\(\)\.complete\(/)
 assert.match(appUpdatePluginSource, /VISIBILITY_VISIBLE_NOTIFY_COMPLETED/)
 
-assert.match(appUpdateNotifierSource, /TITLE_DOWNLOADING = "有所闻 · 正在下载更新"/)
-assert.match(appUpdateNotifierSource, /TITLE_READY = "有所闻 · 更新已就绪"/)
+assert.match(appUpdateNotifierSource, /TITLE_DOWNLOADING = "新闻 · 正在下载更新"/)
+assert.match(appUpdateNotifierSource, /TITLE_READY = "新闻 · 更新已就绪"/)
+assert.doesNotMatch(appUpdatePluginSource, /news-update\.aizeek\.com|Delta|chooseDelta/)
+assert.match(appUpdatePluginSource, /github\.com/)
+assert.doesNotMatch(appUpdateNotifierSource, /assembling/)
 assert.match(appUpdateNotifierSource, /setProgress/)
 assert.match(appUpdateNotifierSource, /formatBytes/)
 

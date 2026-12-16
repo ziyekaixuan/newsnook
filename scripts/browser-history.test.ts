@@ -43,8 +43,9 @@ assert.deepEqual(normalizeBrowserVisits([
 assert.deepEqual(normalizeHiddenBrowserHosts({}), [])
 assert.deepEqual(normalizeHiddenBrowserHosts([' WWW.Example.COM ', null, 'example.com', 'linux.do', 'bad host']), ['example.com', 'linux.do'])
 assert.deepEqual(normalizeBrowserShortcuts({}), DEFAULT_BROWSER_SHORTCUTS, 'invalid shortcut container falls back to the default start page')
-assert.equal(DEFAULT_BROWSER_SHORTCUTS.length, 6, 'start page reserves 6 default shortcuts leaving 2 customizable slots')
-assert.deepEqual(DEFAULT_BROWSER_SHORTCUTS.map(x => x.name), ['GitHub 仓库', '微信公众号', 'Linux.do', '维基百科', 'ChatGPT', 'Google'])
+assert.equal(DEFAULT_BROWSER_SHORTCUTS.length, 5, 'start page reserves 5 default shortcuts leaving 3 customizable slots')
+assert.deepEqual(DEFAULT_BROWSER_SHORTCUTS.map(x => x.name), ['GitHub 仓库', 'Linux.do', '维基百科', 'ChatGPT', 'Google'])
+assert.equal(DEFAULT_BROWSER_SHORTCUTS[0]?.url, 'https://github.com/ziyekaixuan/newsnook')
 assert.deepEqual(
   normalizeBrowserShortcuts([
     { name: 'Linux.do', url: 'https://linux.do/' },
@@ -53,7 +54,7 @@ assert.deepEqual(
     { name: 'Bing', url: 'https://www.bing.com/' },
   ]),
   DEFAULT_BROWSER_SHORTCUTS,
-  'legacy 4 default shortcuts smoothly upgrade to the new 6 curated items',
+  'legacy 4 default shortcuts smoothly upgrade to the new curated items',
 )
 assert.deepEqual(
   normalizeBrowserShortcuts([

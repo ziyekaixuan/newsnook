@@ -139,7 +139,7 @@ export function MeScreen({
   return <section className="paper-settings-root flex min-h-0 flex-1 flex-col">
     <header className="paper-settings-header">
       <div className="paper-settings-container">
-        <div className="paper-settings-brand">{openNavDrawer && <button type="button" onClick={openNavDrawer} aria-label="打开导航侧边栏" className="paper-settings-back"><Menu size={19}/></button>}{onBackToReading && <button type="button" onClick={onBackToReading} aria-label="返回阅读" className="paper-settings-back"><ArrowLeft size={20}/></button>}<span className="paper-settings-brand-dot"/>有所闻</div>
+        <div className="paper-settings-brand">{openNavDrawer && <button type="button" onClick={openNavDrawer} aria-label="打开导航侧边栏" className="paper-settings-back"><Menu size={19}/></button>}{onBackToReading && <button type="button" onClick={onBackToReading} aria-label="返回阅读" className="paper-settings-back"><ArrowLeft size={20}/></button>}<span className="paper-settings-brand-dot"/>新闻</div>
         <h1>设置</h1><p className="paper-settings-reading-count">已读 {readCount} 篇</p>
       </div>
     </header>
@@ -172,10 +172,10 @@ export function MeScreen({
           <Entry icon={Globe} title="网络与代理" subtitle={proxySummary} onClick={onOpenProxySettings}/>
           <Entry icon={Database} title="离线存储与备份" subtitle={storageSummary} onClick={onOpenStorageSettings}/>
           <Entry icon={CloudUpload} title="账户与同步" subtitle={accountSummary} onClick={onOpenAccountSync}/>
-          <Entry icon={Info} title="关于有所闻" subtitle={hasUpdate && availableVersion ? `发现新版本 v${availableVersion}` : `v${__APP_VERSION__}`} badge={hasUpdate ? 'NEW' : null} onClick={onOpenAbout} dataTour="me-about"/>
+          <Entry icon={Info} title="关于新闻" subtitle={hasUpdate && availableVersion ? `发现新版本 v${availableVersion}` : `v${__APP_VERSION__}`} badge={hasUpdate ? 'NEW' : null} onClick={onOpenAbout} dataTour="me-about"/>
         </Group>
         <footer className="paper-settings-footer">
-          <p>有所闻 · NewsNook</p>
+          <p>新闻</p>
           <p>内容版权归原发布方。本应用只做本地阅读，不托管内容库；列表与正文由本机直连来源站点，稍后读与已读仅存本机。</p>
         </footer>
       </div>

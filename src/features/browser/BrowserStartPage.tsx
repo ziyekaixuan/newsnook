@@ -35,7 +35,7 @@ export function BrowserStartPage({
   const canManage = managing
   return <div className="browser-start">
     <div className="browser-start-brand">
-      <img src="/favicon.svg" alt=""/>
+      <img src="/logo.png" alt="" className="rounded-full object-cover"/>
       <div><h1>{privateMode ? '隐私浏览' : incognitoMode ? '无痕模式' : '浏览器'}</h1>{(privateMode || incognitoMode) && <p>不保存搜索和浏览记录</p>}</div>
     </div>
     <button type="button" aria-label="首页搜索或输入网址" onClick={onSearch} className="browser-start-search">

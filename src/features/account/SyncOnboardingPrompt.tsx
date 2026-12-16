@@ -23,7 +23,7 @@ export function SyncOnboardingPrompt({ open, onSignIn, onDismiss }: Props) {
         <div className="flex items-start gap-3">
           <CloudUpload size={18} strokeWidth={1.6} className="mt-0.5 shrink-0 text-paper-muted" />
           <div className="min-w-0 flex-1">
-            <p className="text-[14px] font-medium text-paper">跨设备同步你的有所闻</p>
+            <p className="text-[14px] font-medium text-paper">跨设备同步你的新闻</p>
             <p className="mt-1.5 text-[11.5px] leading-relaxed text-paper-faint">
               登录后可以同步订阅源、分类与排序、应用配置。不登录也能完整使用，正文、缓存与阅读记录始终只留在本机。
             </p>

@@ -51,7 +51,7 @@ export function TypographyScreen({ prefs, onChange, onReset, onBack }: Props) {
             <span className="h-px w-5 bg-cinnabar" aria-hidden />
             预览
           </p>
-          <h2 className="reader-title mt-3 text-paper">有所闻</h2>
+          <h2 className="reader-title mt-3 text-paper">新闻</h2>
           <div className="reader-prose mt-3" data-article-lang="zh">
             {PREVIEW_PARAGRAPHS.map((text) => (
               <p key={text} data-cjk="true">{text}</p>

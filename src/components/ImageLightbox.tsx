@@ -687,7 +687,7 @@ export function ImageLightbox({ src, actionSrc, alt = '', onClose, onPrevious, o
       if (result === 'cancelled') { setStatus(null); return }
       if (action === 'save') {
         if (!onAction) await saveImageToGallery(source)
-        setStatus('已保存到相册 有所闻')
+        setStatus('已保存到相册 新闻')
       } else {
         if (!onAction) await shareImage(source, alt || '分享图片')
         setMenuOpen(false)

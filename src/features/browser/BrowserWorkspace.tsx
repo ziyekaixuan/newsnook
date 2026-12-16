@@ -598,13 +598,13 @@ export function BrowserWorkspace({
     {label:'隐私模式', icon:Shield, action:() => {void changePrivateMode(!privateMode)}, disabled:session.pending || (capabilities.isolatedProfiles === false && !privateMode), selected:privateMode},
     {label:'无痕模式', icon:ShieldCheck, action:() => {void updatePreferences({...preferences, incognitoMode: !preferences.incognitoMode, privateMode: false})}, disabled:session.pending || (capabilities.isolatedProfiles === false && !preferences.incognitoMode), selected:preferences.incognitoMode},
     {label:'浏览设置', icon:Settings2, action:() => openPanel('settings')},
-    {label:'返回有所闻', icon:LogOut, action:close},
+    {label:'返回新闻', icon:LogOut, action:close},
   ]
 
   const toolbar = findOpen ? <BrowserFindBar privateMode={privateMode} result={session.findResult} onFind={session.findInPage} onNext={session.findNext} onClose={closeFind}/> : <nav aria-label="浏览器控制" className="browser-toolbar relative z-10 shrink-0 border-y border-haze bg-ink-raised">
     {bottomAddress && <BrowserMediaStrip count={discoveryCount} open={panel === 'media'} onOpen={openMediaPanel}/>}
     <div className="browser-toolbar-row flex h-14 items-center gap-0.5 px-1.5">
-      <BrowserIconButton label="返回有所闻" onClick={close}><LogOut size={20} strokeWidth={1.8}/></BrowserIconButton>
+      <BrowserIconButton label="返回新闻" onClick={close}><LogOut size={20} strokeWidth={1.8}/></BrowserIconButton>
       <BrowserIconButton label="主页" className="browser-toolbar-compact-optional" disabled={session.pending} onClick={goHome}><Home size={20} strokeWidth={1.8}/></BrowserIconButton>
       <BrowserAddressBar active={active} current={current} privateMode={privateMode}
         mediaCount={discoveryCount} mediaTabId={session.state.tabId} mediaPage={currentMedia?.pageUrl}
@@ -714,7 +714,7 @@ export function BrowserWorkspace({
         <button type="button" disabled={!active} onClick={() => {void copy(current)}} className="flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-xl text-[13px] text-paper-muted disabled:opacity-30 active:bg-haze"><Copy size={19}/>复制网址</button>
       </div>
       <div className="browser-tools-grid grid grid-cols-4 gap-x-1 gap-y-1.5">
-        {menuItems.map(item => <button key={item.label} type="button" disabled={item.disabled || (session.pending && item.label !== '返回有所闻')}
+        {menuItems.map(item => <button key={item.label} type="button" disabled={item.disabled || (session.pending && item.label !== '返回新闻')}
           aria-pressed={item.selected === undefined ? undefined : item.selected} onClick={item.action}
           className={'relative flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-2 rounded-2xl px-1 py-2 text-center transition-colors active:bg-haze disabled:opacity-30 ' + (item.selected ? 'bg-haze text-paper' : 'text-paper')}>
           <span className="relative"><item.icon size={23} strokeWidth={1.65}/>{item.badge && <span className="absolute -top-2 -right-3 flex min-w-4 items-center justify-center rounded-full bg-paper px-1 text-[10px] font-semibold text-ink">{item.badge}</span>}</span>

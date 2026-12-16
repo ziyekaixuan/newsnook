@@ -28,7 +28,7 @@ const memoryStore = new Map<string, string>()
 // 2. Test Prefs default & normalization
 assert.equal(DEFAULT_TRANSLATION_PREFS.translateFeed, true)
 const normalized = normalizeTranslationPrefs({ translateFeed: false })
-assert.equal(normalized.translateFeed, false)
+assert.equal(normalized.translateFeed, true, '外文标题始终自动翻译，旧 false 强制开启')
 
 // 3. Test Storage & Cache
 clearFeedTranslations()

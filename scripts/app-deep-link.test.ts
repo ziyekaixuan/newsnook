@@ -97,12 +97,13 @@ assert.equal(
   false,
 )
 
-// 8. 通用 Web 下载提示：浏览器显示，Capacitor 原生壳不显示；下载入口直连 R2 最新云端版 APK。
+// 8. 通用 Web 下载提示：浏览器显示，Capacitor 原生壳不显示；下载入口直达 fork 的 GitHub Releases。
+assert.equal(ANDROID_APP_ID, 'io.github.ziyekaixuan.newsnook')
 assert.equal(shouldShowWebAppDownloadBanner(false), true)
 assert.equal(shouldShowWebAppDownloadBanner(true), false)
 assert.equal(
   ANDROID_APP_DOWNLOAD_URL,
-  'https://news-update.aizeek.com/newsnook/latest-cloud.apk',
+  'https://github.com/ziyekaixuan/newsnook/releases/latest',
 )
 
 console.log('App deep link tests: ALL PASSED')

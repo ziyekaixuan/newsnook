@@ -58,7 +58,7 @@ function SchemePreviewArticle() {
           <ArrowLeft size={18} strokeWidth={1.6} />
         </span>
         <span className="min-w-0 flex-1 truncate text-center font-mono text-[10px] tracking-[0.18em] text-paper-faint">
-          有所闻
+          新闻
         </span>
         <span className="w-9" />
       </header>

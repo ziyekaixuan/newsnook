@@ -1,6 +1,6 @@
 export type LocalTranslationProviderId = 'mlkit' | 'bergamot'
 
-export type CloudTranslationProviderId = 'google' | 'azure' | 'deepl' | 'deeplx' | 'openai'
+export type CloudTranslationProviderId = 'google' | 'azure'
 
 export type TranslationProviderId = LocalTranslationProviderId | CloudTranslationProviderId
 
@@ -19,14 +19,15 @@ export type TranslationLanguage =
 /** 原文语言：`auto` 表示自动检测（云端交给 API；本地先客户端识别）。 */
 export type TranslationSourceLanguage = 'auto' | TranslationLanguage
 
+/** OpenAI 兼容 AI 功能（速读 / TTS / 模型列表）的通用配置。 */
 export interface CloudTranslationConfig {
   apiKey: string
   endpoint: string
-  /** Azure 多服务或区域资源需要；全局 Translator 资源可留空。 */
+  /** 区域字段（历史兼容保留，当前 AI 功能不使用）。 */
   region?: string
-  /** OpenAI 兼容提供商必填；其它云端可空。 */
+  /** OpenAI 兼容模型名。 */
   model?: string
-  /** OpenAI 兼容及 DeepLX 单段模式并发；合法 1–10（DeepLX 建议 1–3），缺省 2。 */
+  /** 并发字段（历史兼容保留，当前 AI 功能不使用）。 */
   concurrency?: number
   /** Allow explicitly opted-in plaintext HTTP for an OpenAI-compatible API on Android. */
   allowInsecureHttp?: boolean
@@ -46,7 +47,7 @@ export interface AiProviderConfig {
   /** Explicit per-provider consent to use unencrypted HTTP; off by default. */
   allowInsecureHttp?: boolean
   /**
-   * 能力必须显式声明。聊天/翻译接口可用不代表 /audio/speech 一定存在。
+   * 能力必须显式声明。聊天接口可用不代表 /audio/speech 一定存在。
    * 老配置缺字段时由 normalizeAiPrefs 做兼容迁移。
    */
   capabilities: AiProviderCapabilities
@@ -57,13 +58,8 @@ export interface AiModelSelection {
   model: string
 }
 
-export interface AiTranslationSelection extends AiModelSelection {
-  concurrency: number
-}
-
 export interface AiPrefs {
   providers: AiProviderConfig[]
-  translation: AiTranslationSelection
   speedRead: AiModelSelection
 }
 
@@ -74,8 +70,7 @@ export interface TranslationPrefs {
   targetLanguage: TranslationLanguage
   /** 是否自动翻译信息流（首页及各分类）中的外文标题与摘要 */
   translateFeed?: boolean
-  cloud: Record<CloudTranslationProviderId, CloudTranslationConfig>
-  /** OpenAI-compatible AI Provider，以及各 AI 功能独立的 Provider/Model 选择。 */
+  /** OpenAI-compatible AI Provider，以及 AI 速读的 Provider/Model 选择。 */
   ai: AiPrefs
 }
 
@@ -87,14 +82,14 @@ export interface TranslatedFeedItem {
   translatedAt: number
 }
 
-/** AI 翻译文本场景；其它 provider 可忽略 */
+/** 翻译文本场景；provider 可忽略 */
 export type TranslationTextKind = 'headline' | 'paragraph'
 
 export interface TranslationRequest {
   texts: string[]
   sourceLanguage: TranslationSourceLanguage
   targetLanguage: TranslationLanguage
-  /** 与 texts 等长；缺省时 OpenAI 按 paragraph 处理 */
+  /** 与 texts 等长；缺省时按 paragraph 处理 */
   textKinds?: TranslationTextKind[]
   signal?: AbortSignal
   onBatch?: (batchTranslations: string[], startIndex: number) => void

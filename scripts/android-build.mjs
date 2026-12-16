@@ -125,7 +125,7 @@ for (const flavor of flavors) {
     throw new Error(`Gradle completed but output metadata is missing: ${metadataPath}`)
   }
   const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'))
-  const expectedApplicationId = `com.aizeek.newsnook${buildType === 'debug' ? '.debug' : ''}`
+  const expectedApplicationId = `io.github.ziyekaixuan.newsnook${buildType === 'debug' ? '.debug' : ''}`
   if (metadata.applicationId !== expectedApplicationId) {
     throw new Error(`Unexpected APK application ID: ${metadata.applicationId}; expected ${expectedApplicationId}`)
   }

@@ -6,11 +6,10 @@ import type {
   TranslationPrefs,
 } from './types'
 
-export type AiFeatureId = 'translation' | 'speedRead'
+export type AiFeatureId = 'speedRead'
 
 export const DEFAULT_AI_PROVIDER_ID = 'openai'
 const DEFAULT_AI_ENDPOINT = 'https://api.openai.com/v1'
-const DEFAULT_TRANSLATION_CONCURRENCY = 2
 const AI_PROVIDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
 export const DEFAULT_AI_PREFS: AiPrefs = {
@@ -23,11 +22,6 @@ export const DEFAULT_AI_PREFS: AiPrefs = {
       capabilities: { tts: true },
     },
   ],
-  translation: {
-    providerId: DEFAULT_AI_PROVIDER_ID,
-    model: '',
-    concurrency: DEFAULT_TRANSLATION_CONCURRENCY,
-  },
   speedRead: {
     providerId: DEFAULT_AI_PROVIDER_ID,
     model: '',
@@ -40,18 +34,6 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
-}
-
-function normalizeConcurrency(value: unknown, fallback = DEFAULT_TRANSLATION_CONCURRENCY): number {
-  const fallbackSafe =
-    Number.isInteger(fallback) && fallback >= 1 && fallback <= 10
-      ? fallback
-      : DEFAULT_TRANSLATION_CONCURRENCY
-  const parsed = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 1 || parsed > 10) {
-    return fallbackSafe
-  }
-  return parsed
 }
 
 function uniqueProviderId(raw: string, index: number, used: Set<string>): string {
@@ -96,11 +78,6 @@ function legacyAiPrefs(legacyOpenAi: CloudTranslationConfig): AiPrefs {
         capabilities: { tts: true },
       },
     ],
-    translation: {
-      providerId: DEFAULT_AI_PROVIDER_ID,
-      model,
-      concurrency: normalizeConcurrency(legacyOpenAi.concurrency),
-    },
     speedRead: {
       providerId: DEFAULT_AI_PROVIDER_ID,
       model,
@@ -145,24 +122,27 @@ export function normalizeAiPrefs(value: unknown, legacyOpenAi: CloudTranslationC
     })
   }
 
-  // Once the new `ai` object exists, its feature models are authoritative, including an
-  // intentional empty value. Only configs that predate `ai` use the legacy model migration above.
-  const translationBase = normalizeSelection(input.translation, providers, '')
-  const translationInput = asRecord(input.translation)
-  const speedRead = normalizeSelection(input.speedRead, providers, '')
+  // Once the new `ai` object exists, its speedRead model is authoritative, including an
+  // intentional empty value. Only configs that predate `ai` use the legacy model migration
+  // above; a config with only the removed ai.translation selection (no speedRead at all)
+  // falls back to that selection so the chosen provider/model is not lost.
+  const legacyTranslation = asRecord((input as Record<string, unknown>).translation)
+  const speedRead = normalizeSelection(
+    input.speedRead ?? (Object.keys(legacyTranslation).length ? legacyTranslation : undefined),
+    providers,
+    '',
+  )
   const legacyApiKey = legacyOpenAi.apiKey.trim()
-  const selected = providers.find((provider) => provider.id === translationBase.providerId)
-  if (legacyApiKey && selected && !selected.apiKey) selected.apiKey = legacyApiKey
+  if (legacyApiKey && !providers.some((provider) => provider.apiKey === legacyApiKey)) {
+    // Prefer the speedRead provider; if it already has its own key, keep the legacy
+    // key on the first provider without one instead of dropping it.
+    const selected = providers.find((provider) => provider.id === speedRead.providerId)
+    const target = selected && !selected.apiKey ? selected : providers.find((provider) => !provider.apiKey)
+    if (target) target.apiKey = legacyApiKey
+  }
 
   return {
     providers,
-    translation: {
-      ...translationBase,
-      concurrency: normalizeConcurrency(
-        translationInput.concurrency,
-        DEFAULT_TRANSLATION_CONCURRENCY,
-      ),
-    },
     speedRead,
   }
 }
@@ -182,28 +162,6 @@ export function resolveAiFeatureConfig(
     apiKey: provider.apiKey,
     allowInsecureHttp: provider.allowInsecureHttp === true,
     model: selection.model,
-    ...(feature === 'translation' ? { concurrency: prefs.ai.translation.concurrency } : {}),
-  }
-}
-
-/**
- * Keep the legacy `cloud.openai` non-secret fields current so downgrade and old sync clients
- * can still use AI translation. The API key remains in the new provider/secret path only.
- */
-export function withLegacyOpenAiMirror(prefs: TranslationPrefs): TranslationPrefs {
-  const resolved = resolveAiFeatureConfig(prefs, 'translation')
-  return {
-    ...prefs,
-    cloud: {
-      ...prefs.cloud,
-      openai: {
-        ...prefs.cloud.openai,
-        endpoint: resolved.endpoint,
-        apiKey: '',
-        model: resolved.model,
-        concurrency: resolved.concurrency,
-      },
-    },
   }
 }
 

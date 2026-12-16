@@ -17,13 +17,13 @@ import worker, { type Env } from '../functions/worker.ts'
 import { encodeShareToken } from '../src/lib/shareToken.ts'
 
 /** 与 index.html 的站点级 meta 保持一致：抓取端拿到这段文案，聊天里就是「站点壳」卡片 */
-const SITE_SHELL_TITLE = '有所闻 · News Nook'
-const SITE_SHELL_DESCRIPTION = '有所闻 News Nook，直连原发媒体的沉浸式阅读器。'
+const SITE_SHELL_TITLE = '新闻'
+const SITE_SHELL_DESCRIPTION = '新闻，直连原发媒体的沉浸式阅读器。'
 const SPA_SHELL = `<!doctype html><html lang="zh-CN"><head>
     <meta charset="UTF-8" />
     <meta name="description" content="${SITE_SHELL_DESCRIPTION}" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="有所闻" />
+    <meta property="og:site_name" content="新闻" />
     <meta property="og:title" content="${SITE_SHELL_TITLE}" />
     <meta property="og:description" content="${SITE_SHELL_DESCRIPTION}" />
     <meta property="og:url" content="https://news.aizeek.com/" />
@@ -32,7 +32,7 @@ const SPA_SHELL = `<!doctype html><html lang="zh-CN"><head>
     <title>${SITE_SHELL_TITLE}</title>
   </head><body><div id="root"></div><script type="module" src="/assets/main.js"></script></body></html>`
 /** 与 shareCard.ts 的 FALLBACK_DESCRIPTION 一致：没有任何摘要来源时的兜底小字 */
-const FALLBACK_DESCRIPTION = '点击在有所闻中阅读全文'
+const FALLBACK_DESCRIPTION = '点击在新闻中阅读全文'
 /** 品牌兜底图的假字节，静态资产 mock 用 */
 const BRAND_PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
 
@@ -125,7 +125,7 @@ function request(path: string, userAgent: string, init?: RequestInit): Request {
 function assertFullCard(html: string, context: string): void {
   assert.match(html, /<meta property="og:type" content="article">/, `${context}: og:type=article`)
   assert.match(html, /<meta property="og:image" content="https:\/\/[^"]+">/, `${context}: og:image 必须存在且是 https 绝对地址`)
-  assert.match(html, /<meta property="og:site_name" content="有所闻">/, `${context}: og:site_name`)
+  assert.match(html, /<meta property="og:site_name" content="新闻">/, `${context}: og:site_name`)
   assert.match(html, /<meta name="twitter:card" content="summary_large_image">/, `${context}: twitter 大图卡`)
   assert.match(html, /<meta itemprop="name" content="[^"]+">/, `${context}: 微信 itemprop name`)
   assert.match(html, /<meta itemprop="description" content="[^"]+">/, `${context}: 微信 itemprop description`)
@@ -186,7 +186,7 @@ await withUpstream(
     const proxiedImage = `${OG_IMAGE_ENDPOINT}?src=${encodeURIComponent('https://sspai.com/images/cover.jpg')}`
     assert.ok(html.includes(`<meta property="og:image" content="${proxiedImage}">`), 'og:image 应指向同域图片端点')
     assert.ok(html.includes(`<meta itemprop="image" content="${proxiedImage}">`), 'itemprop image 与 og:image 一致')
-    assert.match(html, /<title>国产大模型价格战再起 &amp; 降价 - 有所闻<\/title>/)
+    assert.match(html, /<title>国产大模型价格战再起 &amp; 降价 - 新闻<\/title>/)
     assertFullCard(html, '文章卡')
 
     // 注册表里认识的信源用中文名，方便对方一眼看出出处
@@ -284,7 +284,7 @@ await withUpstream(
     // 站点壳 meta 被换成文章级标签：抓取端伪装成浏览器时也看得到这篇文章
     assert.equal(ogTitle(html), TITLED_ARTICLE)
     assertNoSiteShellMeta(html, '改写后的 SPA')
-    assert.match(html, /<title>国产大模型价格战再起 - 有所闻<\/title>/)
+    assert.match(html, /<title>国产大模型价格战再起 - 新闻<\/title>/)
     assert.equal(
       (html.match(/<meta property="og:title"/g) ?? []).length,
       1,
@@ -468,8 +468,8 @@ await withUpstream(
     const html = await res.text()
     assert.equal(res.status, 200)
     // token 解不出来时没有信源信息，只能给通用兜底——但仍是带品牌图的完整卡
-    assert.match(html, /<meta property="og:title" content="有所闻分享">/)
-    assert.match(html, /<meta property="og:description" content="点击在有所闻中阅读全文">/)
+    assert.match(html, /<meta property="og:title" content="新闻分享">/)
+    assert.match(html, /<meta property="og:description" content="点击在新闻中阅读全文">/)
     assert.ok(
       html.includes('<meta property="og:image" content="https://news.aizeek.com/og-default.png">'),
       'token 解不出来也要给品牌兜底图，绝不省略 og:image',
@@ -494,7 +494,7 @@ await withUpstream(
     assert.equal(visited.length, 2, '两把 UA 都该试过')
     // token 可解时兜底标题带信源名，观感是「少数派的一篇文章」而不是空话
     assert.match(html, /<meta property="og:title" content="少数派 · 一篇文章">/)
-    assert.match(html, /点击在有所闻中阅读全文 · 原文来自 少数派/, '抓不到正文也该保住出处信息')
+    assert.match(html, /点击在新闻中阅读全文 · 原文来自 少数派/, '抓不到正文也该保住出处信息')
     // 上游没图：og:image 指向同域图片端点，端点内回落品牌图，卡片本身仍带尺寸
     assert.ok(html.includes(`<meta property="og:image" content="${OG_IMAGE_ENDPOINT}">`))
     assert.match(html, /<meta property="og:image:width" content="1200">/)
@@ -548,7 +548,7 @@ await withUpstream(
       .fetch(request(`/a/${titledToken}`, WHATSAPP_UA), env, ctx)
       .then((r) => r.text())
     assert.equal(ogTitle(html), TITLED_ARTICLE, '反爬拦住上游时，标题仍来自分享链接')
-    assert.match(html, /点击在有所闻中阅读全文 · 原文来自 少数派/)
+    assert.match(html, /点击在新闻中阅读全文 · 原文来自 少数派/)
     assertFullCard(html, '链接标题兜底卡')
   },
 )

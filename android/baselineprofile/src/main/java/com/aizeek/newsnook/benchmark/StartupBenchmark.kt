@@ -22,7 +22,7 @@ class StartupBenchmark {
     @Test fun startupWithProfile() = coldStart(CompilationMode.Partial(BaselineProfileMode.Require))
 
     private fun coldStart(compilationMode: CompilationMode) = benchmarkRule.measureRepeated(
-        packageName = "com.aizeek.newsnook.benchmark",
+        packageName = "io.github.ziyekaixuan.newsnook.benchmark",
         metrics = listOf(StartupTimingMetric()),
         compilationMode = compilationMode,
         startupMode = StartupMode.COLD,

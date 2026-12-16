@@ -23,7 +23,7 @@ export function OpenInAppBanner({ href, onDismiss }: Props) {
           className="flex items-center gap-1.5 rounded-full bg-cinnabar/15 px-3 py-1.5 font-mono text-[11px] font-medium text-cinnabar-fg"
         >
           <Smartphone size={13} strokeWidth={1.8} />
-          在「有所闻」App 中打开
+          在「新闻」App 中打开
         </a>
         <button
           type="button"

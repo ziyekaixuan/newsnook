@@ -20,7 +20,7 @@ export function EasterEggShell({
       style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}
       role="dialog"
       aria-modal="true"
-      aria-label="有所闻"
+      aria-label="新闻"
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
     </div>

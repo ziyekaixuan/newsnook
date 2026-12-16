@@ -179,7 +179,7 @@ console.log('✓ backup collect / serialize / parse roundtrip')
 
 // 10. 拒绝陌生格式与未来版本
 assert.throws(() => parseBackup('not json'), /JSON/)
-assert.throws(() => parseBackup(JSON.stringify({ hello: 'world' })), /有所闻/)
+assert.throws(() => parseBackup(JSON.stringify({ hello: 'world' })), /新闻/)
 assert.throws(
   () => parseBackup(JSON.stringify({ format: BACKUP_FORMAT, version: 99, data: { readIds: ['x'] } })),
   /更新的版本/,

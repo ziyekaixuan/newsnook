@@ -15,7 +15,8 @@ import {
   SETTING_KEYS,
   normalizeSubscriptionUrl,
   projectLocalState,
-  translationSecretKey,
+  LEGACY_OPENAI_SECRET_KEY,
+  aiProviderSecretKey,
 } from '../src/features/sync/projection'
 import { materializeMutation, reconcileProjection } from '../src/features/sync/reconcile'
 import {
@@ -80,8 +81,8 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
     'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
   )
   assert.equal(
-    sha256Hex('有所闻'),
-    sha256Hex('有所闻'),
+    sha256Hex('新闻'),
+    sha256Hex('新闻'),
   )
   assert.equal(sha256Hex('a'.repeat(1000)).length, 64)
 
@@ -209,40 +210,43 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
 
 {
   const state = baseState()
-  // AI 迁移后：模型真相在 ai.translation；cloud.openai.model 由镜像回填。
-  // 密钥仍可从旧 cloud.openai.apiKey 迁入 Provider / secret。
+  // 模型真相在 ai.speedRead；密钥在 AI Provider，legacy secret 只作镜像。
   state.prefs.translation = {
     ...state.prefs.translation,
-    cloud: {
-      ...state.prefs.translation.cloud,
-      openai: {
-        ...state.prefs.translation.cloud.openai,
-        apiKey: 'sk-openai-secret',
-      },
-    },
     ai: {
-      ...state.prefs.translation.ai,
-      translation: {
-        ...state.prefs.translation.ai.translation,
-        model: 'gpt-4o-mini',
-      },
+      providers: state.prefs.translation.ai.providers.map((provider, index) =>
+        index === 0 ? { ...provider, apiKey: 'ai-secret-value' } : provider,
+      ),
+      speedRead: { ...state.prefs.translation.ai.speedRead, model: 'gpt-4o-mini' },
     },
   }
   state.prefs.proxy = { ...state.prefs.proxy, proxyUrl: 'socks5://127.0.0.1:1080' }
 
   const projection = projectLocalState(state)
 
-  const openaiSecret = projection[entityKey('secret', translationSecretKey('openai'))]
+  const openaiSecret = projection[entityKey('secret', LEGACY_OPENAI_SECRET_KEY)]
   assert.ok(openaiSecret)
-  assert.deepEqual(openaiSecret.payload, { value: 'sk-openai-secret' })
+  assert.deepEqual(openaiSecret.payload, { value: 'ai-secret-value' })
+  assert.deepEqual(
+    projection[entityKey('secret', aiProviderSecretKey('openai'))]?.payload,
+    { value: 'ai-secret-value' },
+  )
+  for (const provider of ['google', 'azure', 'deepl', 'deeplx']) {
+    assert.equal(
+      projection[entityKey('secret', `translation.${provider}.apiKey`)],
+      undefined,
+      `${provider} 免费/已删除引擎不产生翻译 secret`,
+    )
+  }
 
   const proxySecret = projection[entityKey('secret', PROXY_URL_SECRET_KEY)]
   assert.deepEqual(proxySecret?.payload, { value: 'socks5://127.0.0.1:1080' })
 
-  // 普通设置里绝不能残留密钥
+  // 普通设置里绝不能残留密钥，也不再投影 cloud
   const translationSetting = projection[entityKey('setting', SETTING_KEYS.translation)]
   const serializedSetting = canonicalJson(translationSetting?.payload)
-  assert.ok(!serializedSetting.includes('sk-openai-secret'))
+  assert.ok(!serializedSetting.includes('ai-secret-value'))
+  assert.ok(!serializedSetting.includes('"cloud"'))
   assert.ok(serializedSetting.includes('gpt-4o-mini'), '非密钥字段照常同步')
 
   const proxySetting = projection[entityKey('setting', SETTING_KEYS.proxy)]
@@ -251,7 +255,7 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
   // 清空密钥后该 secret 实体直接消失，对账会转成 delete
   const cleared = baseState()
   assert.equal(
-    projectLocalState(cleared)[entityKey('secret', translationSecretKey('openai'))],
+    projectLocalState(cleared)[entityKey('secret', LEGACY_OPENAI_SECRET_KEY)],
     undefined,
   )
 }
@@ -615,8 +619,8 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
 
 {
   const local = baseState()
-  local.prefs.translation.cloud.deepl = {
-    ...local.prefs.translation.cloud.deepl,
+  local.prefs.translation.ai.providers[0] = {
+    ...local.prefs.translation.ai.providers[0],
     apiKey: 'dl-secret-value',
   }
 
@@ -636,8 +640,8 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
 
   // 本机的值已经变了：这笔旧 mutation 必须作废，不能把旧密钥推上云
   const rotated = baseState()
-  rotated.prefs.translation.cloud.deepl = {
-    ...rotated.prefs.translation.cloud.deepl,
+  rotated.prefs.translation.ai.providers[0] = {
+    ...rotated.prefs.translation.ai.providers[0],
     apiKey: 'dl-rotated-value',
   }
   assert.equal(materializeMutation(secretEntry, projectLocalState(rotated)), null)
@@ -648,7 +652,7 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
   const entry: OutboxEntry = {
     mutationId: randomUuid(),
     entityType: 'secret',
-    entityId: translationSecretKey('openai'),
+    entityId: LEGACY_OPENAI_SECRET_KEY,
     operation: 'upsert',
     baseRevision: null,
     payload: { value: 'sk-should-never-persist' },

@@ -1,5 +1,5 @@
 /**
- * AI Provider 配置：旧 OpenAI 配置迁移、多 Provider、翻译/速读独立模型解析。
+ * AI Provider 配置：旧 OpenAI 配置迁移、多 Provider、速读模型解析。
  * 用法：npx tsx scripts/ai-provider-config.test.ts
  */
 import assert from 'node:assert/strict'
@@ -25,10 +25,10 @@ console.log('Testing AI provider configuration...')
   assert.equal(migrated.ai.providers.length, 1)
   assert.equal(migrated.ai.providers[0].endpoint, 'https://legacy.example.test/v1')
   assert.equal(migrated.ai.providers[0].apiKey, 'legacy-key')
-  assert.equal(migrated.ai.translation.model, 'legacy-model')
-  assert.equal(migrated.ai.translation.concurrency, 4)
+  assert.equal(migrated.provider, 'mlkit', '旧 openai 翻译引擎回落 mlkit')
+  assert.equal('translation' in migrated.ai, false, '不再生成 ai.translation')
   assert.equal(migrated.ai.speedRead.model, 'legacy-model')
-  assert.equal(migrated.cloud.openai.apiKey, '', '旧 API Key 已迁到 AI Provider，不再双写普通配置')
+  assert.equal('cloud' in migrated, false, '旧 cloud 配置只作迁移入口，不再保留')
 }
 
 
@@ -61,8 +61,8 @@ console.log('Testing AI provider configuration...')
     },
   })
 
-  assert.equal(hybrid.ai.providers[0].apiKey, 'legacy-key', '混合版本把旧 Key 兜底迁到当前 AI 翻译 Provider')
-  assert.equal(hybrid.ai.translation.model, '', '新结构中的空翻译模型不能被旧镜像反灌')
+  assert.equal(hybrid.ai.providers[0].apiKey, 'legacy-key', '混合版本把旧 Key 兜底迁入空 Key 的 AI Provider')
+  assert.equal('translation' in hybrid.ai, false)
   assert.equal(hybrid.ai.speedRead.model, '', 'AI 速读模型保持独立，不能被旧翻译模型覆盖')
 }
 
@@ -89,22 +89,14 @@ console.log('Testing AI provider configuration...')
     },
   })
 
-  assert.deepEqual(resolveAiFeatureConfig(prefs, 'translation'), {
-    endpoint: 'https://translate.example.test/v1',
-    apiKey: 'translation-key',
-    model: 'translation-model',
-    concurrency: 3,
-    allowInsecureHttp: false,
-  })
   assert.deepEqual(resolveAiFeatureConfig(prefs, 'speedRead'), {
     endpoint: 'https://reader.example.test/v1',
     apiKey: 'reader-key',
     model: 'speed-model',
     allowInsecureHttp: false,
   })
-  assert.equal(prefs.cloud.openai.endpoint, 'https://translate.example.test/v1')
-  assert.equal(prefs.cloud.openai.model, 'translation-model')
-  assert.equal(prefs.cloud.openai.apiKey, '')
+  assert.equal('cloud' in prefs, false)
+  assert.equal('translation' in prefs.ai, false)
 }
 
 {
@@ -117,9 +109,8 @@ console.log('Testing AI provider configuration...')
       speedRead: { providerId: 'missing', model: 's' },
     },
   })
-  assert.equal(normalized.ai.translation.providerId, 'primary')
   assert.equal(normalized.ai.speedRead.providerId, 'primary')
-  assert.equal(normalized.ai.translation.concurrency, 2, '非法并发回退默认值')
+  assert.equal('translation' in normalized.ai, false)
 }
 
 console.log('All AI provider configuration tests passed.')
@@ -132,7 +123,6 @@ console.log('All AI provider configuration tests passed.')
     speedRead: { providerId: 'http-gateway', model: 'model-b' },
   } })
   assert.equal(prefs.ai.providers[0].allowInsecureHttp, true)
-  assert.equal(resolveAiFeatureConfig(prefs, 'translation').allowInsecureHttp, true)
   assert.equal(resolveAiFeatureConfig(prefs, 'speedRead').allowInsecureHttp, true)
   const reset = normalizeTranslationPrefs({ ai: { ...prefs.ai, providers: [{ ...prefs.ai.providers[0], allowInsecureHttp: 'true' }] } })
   assert.equal(reset.ai.providers[0].allowInsecureHttp, false, 'only an actual boolean opt-in grants plaintext access')

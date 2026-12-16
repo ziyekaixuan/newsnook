@@ -24,9 +24,9 @@ final class AppUpdateDownloadNotifier {
 
     private static final long MIN_UPDATE_INTERVAL_MS = 400L;
     private static final int PROGRESS_MAX = 1000;
-    private static final String TITLE_DOWNLOADING = "有所闻 · 正在下载更新";
-    private static final String TITLE_READY = "有所闻 · 更新已就绪";
-    private static final String TITLE_FAILED = "有所闻 · 更新下载失败";
+    private static final String TITLE_DOWNLOADING = "新闻 · 正在下载更新";
+    private static final String TITLE_READY = "新闻 · 更新已就绪";
+    private static final String TITLE_FAILED = "新闻 · 更新下载失败";
 
     private final Context appContext;
     private long lastUpdateElapsedMs = 0L;
@@ -72,20 +72,6 @@ final class AppUpdateDownloadNotifier {
             PROGRESS_MAX,
             progress,
             false,
-            true,
-            android.R.drawable.stat_sys_download
-        );
-    }
-
-    void assembling() {
-        if (!active) return;
-        lastUpdateElapsedMs = 0L;
-        post(
-            "有所闻 · 正在准备更新",
-            "正在校验并合成安装包…",
-            0,
-            0,
-            true,
             true,
             android.R.drawable.stat_sys_download
         );

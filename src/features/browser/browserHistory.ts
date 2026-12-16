@@ -3,8 +3,7 @@ export interface BrowserVisit { url: string; title: string; time: number }
 export interface BrowserShortcut { name: string; url: string }
 
 export const DEFAULT_BROWSER_SHORTCUTS: BrowserShortcut[] = [
-  { name: 'GitHub 仓库', url: 'https://github.com/t59688/newsnook' },
-  { name: '微信公众号', url: 'https://mp.weixin.qq.com/s/d8fJvLQ4o7wjr_4YBXGgqQ' },
+  { name: 'GitHub 仓库', url: 'https://github.com/ziyekaixuan/newsnook' },
   { name: 'Linux.do', url: 'https://linux.do/' },
   { name: '维基百科', url: 'https://zh.wikipedia.org/' },
   { name: 'ChatGPT', url: 'https://chatgpt.com/' },
@@ -62,7 +61,7 @@ export function normalizeBrowserShortcuts(value: unknown): BrowserShortcut[] {
     shortcuts = addBrowserShortcut(shortcuts, item)
     if (shortcuts.length === 8) break
   }
-  // 未曾自定义过快捷方式的老用户（刚好命中旧版 4 项默认值）：平滑升级至包含官方渠道与 Google 的新默认项
+  // 未曾自定义过快捷方式的老用户（刚好命中旧版 4 项默认值）：平滑升级至包含 GitHub 仓库与 Google 的新默认项
   if (
     shortcuts.length === 4 &&
     shortcuts.every(item => LEGACY_DEFAULT_HOSTS.has(normalizeBrowserHost(item.url)))

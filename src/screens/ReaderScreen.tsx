@@ -69,6 +69,8 @@ import type { Article } from '../lib/types'
 import type { TypographyPrefs } from '../sources/preferences'
 import { resolveAiFeatureConfig } from '../features/translation/aiConfig'
 import { createTranslationService } from '../features/translation/service'
+import { sampleTextForDetection } from '../features/translation/detectLanguage'
+import { isArticleForeign } from '../features/translation/quality'
 import {
   translationDisplayModeLabel,
   translationLanguageLabel,
@@ -190,6 +192,13 @@ export function ReaderScreen({
   const [translationState, setTranslationState] = useState<'idle' | 'loading' | 'error'>('idle')
   const [translationError, setTranslationError] = useState('')
   const translationAbortRef = useRef<AbortController | null>(null)
+  const autoTranslationAttemptRef = useRef<{
+    articleId: string
+    html: string
+    provider: TranslationPrefs['provider']
+    sourceLanguage: TranslationPrefs['sourceLanguage']
+    targetLanguage: TranslationPrefs['targetLanguage']
+  } | null>(null)
   const pendingPartialRef = useRef<TranslatedArticleContent | null>(null)
   const partialFrameRef = useRef(0)
   const [exportingMarkdown, setExportingMarkdown] = useState(false)
@@ -1314,25 +1323,15 @@ export function ReaderScreen({
     pendingPartialRef.current = null
   }, [])
 
-  const toggleTranslation = async () => {
+  const startTranslation = async () => {
     if (loadState !== 'ready') return
-
-    // 1. 如果正在翻译中，点击取消本次翻译并切回原文；丢弃半成品，避免之后被当成完整译文直接展示
-    if (translationState === 'loading') {
-      cancelTranslation()
-      setTranslated(null)
-      setTranslationState('idle')
-      setTranslationError('')
-      setShowTranslation(false)
-      return
+    autoTranslationAttemptRef.current = {
+      articleId: article.id,
+      html,
+      provider: translationPrefs.provider,
+      sourceLanguage: translationPrefs.sourceLanguage,
+      targetLanguage: translationPrefs.targetLanguage,
     }
-
-    // 2. 如果已有完整译文且空闲，点击切换菜单打开/关闭
-    if (translated && translationState === 'idle') {
-      setTranslationMenuOpen((prev) => !prev)
-      return
-    }
-
     cancelTranslation()
     const controller = new AbortController()
     translationAbortRef.current = controller
@@ -1401,6 +1400,65 @@ export function ReaderScreen({
       pendingPartialRef.current = null
     }
   }
+
+  const toggleTranslation = async () => {
+    if (loadState !== 'ready') return
+
+    // 1. 如果正在翻译中，点击取消本次翻译并切回原文；丢弃半成品，避免之后被当成完整译文直接展示
+    if (translationState === 'loading') {
+      cancelTranslation()
+      setTranslated(null)
+      setTranslationState('idle')
+      setTranslationError('')
+      setShowTranslation(false)
+      return
+    }
+
+    // 2. 如果已有完整译文且空闲，点击切换菜单打开/关闭
+    if (translated && translationState === 'idle') {
+      setTranslationMenuOpen((prev) => !prev)
+      return
+    }
+
+    await startTranslation()
+  }
+
+  // 外文正文打开即自动翻译；中文内容不发请求。同一正文只自动尝试一次，
+  // 用户取消、切回原文或翻译失败后不反复重触发；正文升级为新 HTML 时重新翻译。
+  useEffect(() => {
+    if (loadState !== 'ready' || !html.trim() || useOriginSurface) return
+    if (bodySource === 'blocked' || bodySource === 'video') return
+    if (translationState === 'loading') return
+    const attempted = autoTranslationAttemptRef.current
+    if (
+      attempted?.articleId === article.id &&
+      attempted.html === html &&
+      attempted.provider === translationPrefs.provider &&
+      attempted.sourceLanguage === translationPrefs.sourceLanguage &&
+      attempted.targetLanguage === translationPrefs.targetLanguage
+    ) {
+      return
+    }
+    const foreign = isArticleForeign(
+      { title: article.title, summary: sampleTextForDetection('', html, 2000) },
+      translationPrefs.targetLanguage,
+    )
+    if (!foreign) return
+    void startTranslation()
+    // startTranslation 读取当前渲染快照；attempted ref 保证同一正文不重复触发。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    article.id,
+    article.title,
+    bodySource,
+    html,
+    loadState,
+    translationPrefs.provider,
+    translationPrefs.sourceLanguage,
+    translationPrefs.targetLanguage,
+    translationState,
+    useOriginSurface,
+  ])
 
   return (
     <div

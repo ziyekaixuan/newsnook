@@ -220,8 +220,8 @@ function applySyncedSecrets(prefs: Preferences, merged: Map<string, MergedEntity
 
 /**
  * 旧客户端只会修改 `translation.openai.apiKey`。当本次增量只包含旧 Secret 时，
- * 把这次明确的远端变更提升为当前 AI 翻译 Provider 的 Key；若新旧动态 Secret 同批到达，
- * 则以新结构为准。这样升级期间的旧设备仍可修改/清空 AI 翻译 Key，并会在下一次对账收敛。
+ * 把这次明确的远端变更提升为当前 AI 速读 Provider 的 Key；若新旧动态 Secret 同批到达，
+ * 则以新结构为准。这样升级期间的旧设备仍可修改/清空 AI Key，并会在下一次对账收敛。
  */
 function applyLegacyOpenAiRemoteMutation(
   prefs: Preferences,
@@ -235,7 +235,7 @@ function applyLegacyOpenAiRemoteMutation(
   }
   if (!legacyRecord) return prefs
 
-  const selectedId = prefs.translation.ai.translation.providerId
+  const selectedId = prefs.translation.ai.speedRead.providerId
   const dynamicSecretId = aiProviderSecretKey(selectedId)
   if (
     records.some(
@@ -376,4 +376,3 @@ export function applyRemoteRecords(
   }
 }
 
-export type { CloudTranslationProviderId } from '../translation/types'

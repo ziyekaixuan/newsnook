@@ -229,7 +229,7 @@ public final class ReadAloudPlugin extends Plugin {
         Intent intent = new Intent(getContext(), ReadAloudPlaybackService.class)
             .setAction(ReadAloudPlaybackService.ACTION_MEDIA_UPDATE)
             .putExtra(ReadAloudPlaybackService.EXTRA_ACTIVE, active)
-            .putExtra(ReadAloudPlaybackService.EXTRA_TITLE, call.getString("title", "有所闻"))
+            .putExtra(ReadAloudPlaybackService.EXTRA_TITLE, call.getString("title", "新闻"))
             .putExtra(ReadAloudPlaybackService.EXTRA_SOURCE, call.getString("sourceName", "文章朗读"))
             .putExtra(ReadAloudPlaybackService.EXTRA_ARTWORK, call.getString("artwork", ""))
             .putExtra(ReadAloudPlaybackService.EXTRA_STATE, call.getString("state", "paused"))

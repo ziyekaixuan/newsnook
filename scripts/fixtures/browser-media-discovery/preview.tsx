@@ -19,7 +19,7 @@ export function Preview() {
   const toolbar = <nav aria-label="浏览器控制" className="browser-toolbar relative z-10 shrink-0 border-y border-haze bg-ink-raised">
     {!top && <BrowserMediaStrip count={count} open={panel} onOpen={()=>setPanel(true)}/>}
     <div className="browser-toolbar-row flex h-14 items-center gap-0.5 px-1.5">
-      <BrowserIconButton label="返回有所闻" onClick={()=>{}}><LogOut size={20} strokeWidth={1.8}/></BrowserIconButton>
+      <BrowserIconButton label="返回新闻" onClick={()=>{}}><LogOut size={20} strokeWidth={1.8}/></BrowserIconButton>
       <BrowserIconButton label="主页" className="browser-toolbar-compact-optional" onClick={()=>{}}><Home size={20} strokeWidth={1.8}/></BrowserIconButton>
       <BrowserAddressBar active current={current} privateMode={privateMode} mediaCount={count}
         mediaTabId={tabId} mediaPage={current} mediaPanelOpen={panel}

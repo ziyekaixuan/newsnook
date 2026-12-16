@@ -55,7 +55,7 @@ assert.ok(root, '实际设置页必须使用隔离样式根')
 assert.equal(document.querySelectorAll('.paper-settings-group').length, 4)
 assert.equal(document.querySelectorAll('button').length, 18, '保留全部十八个真实业务入口')
 assert.equal(document.querySelectorAll('.paper-settings-item').length, 16)
-for (const label of ['稍后读', '最近阅读', '本地搜索', 'RSS 订阅商店', '自定义订阅与 OPML', '分类与自动刷新', '场景预设', '关注动态', '阅读字体', '外观', '翻译', '划词百科', '朗读', 'AI', '网络与代理', '离线存储与备份', '账户与同步', '关于有所闻']) {
+for (const label of ['稍后读', '最近阅读', '本地搜索', 'RSS 订阅商店', '自定义订阅与 OPML', '分类与自动刷新', '场景预设', '关注动态', '阅读字体', '外观', '翻译', '划词百科', '朗读', 'AI', '网络与代理', '离线存储与备份', '账户与同步', '关于新闻']) {
   assert.ok([...document.querySelectorAll('button')].some((button) => button.textContent?.includes(label)),
     `入口不可丢失：${label}`)
 }

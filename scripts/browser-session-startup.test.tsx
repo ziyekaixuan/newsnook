@@ -153,7 +153,7 @@ function Harness({ initialUrl, recovery, pendingLaunch = false }: { initialUrl?:
       setLaunchPending(false)
     }}>Resolve external launch URL</button>
     {open ? <BrowserWorkspace initialUrl={selectedUrl} recoverySession={recovery} onExit={() => setOpen(false)}/>
-      : <main data-home>有所闻</main>}
+      : <main data-home>新闻</main>}
   </StartupReadinessProvider>
 }
 

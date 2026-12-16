@@ -1,18 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { log } from '../../lib/logger'
-import { resolveAiFeatureConfig } from './aiConfig'
 import { cleanOpenAiTranslation } from './openai'
 import {
   loadCachedFeedTranslations,
   saveCachedFeedTranslations,
 } from './feedTranslationStorage'
 import type { Article } from '../../lib/types'
-import {
-  isLocalTranslationProviderId,
-  type TranslatedFeedItem,
-  type TranslationPrefs,
-} from './types'
+import type { TranslatedFeedItem, TranslationPrefs } from './types'
 
 const BATCH_SIZE = 8
 
@@ -23,7 +18,8 @@ export function useFeedTranslation(
     enabled?: boolean
   },
 ) {
-  const enabled = options?.enabled ?? prefs.translateFeed !== false
+  // 外文标题始终自动翻译；只有调用方显式传 enabled:false 才停（如源站工作区）。
+  const enabled = options?.enabled ?? true
   const targetLanguage = prefs.targetLanguage
   const [translations, setTranslations] = useState<Map<string, TranslatedFeedItem>>(() =>
     enabled
@@ -112,12 +108,7 @@ export function useFeedTranslation(
         ])
         if (controller.signal.aborted) return
 
-        const config = isLocalTranslationProviderId(prefs.provider)
-          ? undefined
-          : prefs.provider === 'openai'
-            ? resolveAiFeatureConfig(prefs, 'translation')
-            : prefs.cloud[prefs.provider]
-        const provider = createTranslationProvider(prefs.provider, config)
+        const provider = createTranslationProvider(prefs.provider)
 
         /** 本轮已处理过的条目，避免 onBatch 与最终结果循环对同一译文双重校验与写入 */
         const appliedIds = new Set<string>()

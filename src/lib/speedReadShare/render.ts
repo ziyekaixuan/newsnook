@@ -101,6 +101,6 @@ export function speedReadImageFileName(
     ? sanitizeImageFileStem(SPEED_READ_SHARE_STYLES.find((item) => item.id === style)?.label ?? style)
     : ''
   const uniqueSuffix = options?.unique ? `-${Date.now()}` : ''
-  if (styleLabel) return `有所闻-速读-${styleLabel}-${base}${uniqueSuffix}.png`
-  return `有所闻-速读-${base}${uniqueSuffix}.png`
+  if (styleLabel) return `新闻-速读-${styleLabel}-${base}${uniqueSuffix}.png`
+  return `新闻-速读-${base}${uniqueSuffix}.png`
 }

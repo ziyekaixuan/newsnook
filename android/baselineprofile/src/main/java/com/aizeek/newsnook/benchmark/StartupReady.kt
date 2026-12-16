@@ -13,7 +13,7 @@ import java.io.ByteArrayOutputStream
  */
 fun MacrobenchmarkScope.awaitAppFirstFrame() {
     val ready = By.res("android", "content")
-        .pkg("com.aizeek.newsnook.benchmark")
+        .pkg("io.github.ziyekaixuan.newsnook.benchmark")
         .desc("newsnook-first-frame-ready")
     check(device.wait(Until.hasObject(ready), 15_000)) {
         val hierarchy = ByteArrayOutputStream().also(device::dumpWindowHierarchy)

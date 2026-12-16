@@ -1788,7 +1788,7 @@ public class BrowserHostPlugin extends Plugin {
         LinearLayout titleRow = new LinearLayout(getActivity()); titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.setPadding(dp(16), dp(8), dp(16), dp(4));
-        titleView = text("有所闻  /  网页浏览", 16, paper);
+        titleView = text("新闻  /  网页浏览", 16, paper);
         titleView.setTypeface(Typeface.create("serif", Typeface.BOLD));
         titleRow.addView(titleView, new LinearLayout.LayoutParams(0, dp(36), 1));
         desktopButton = action("电脑", "切换电脑版网站", this::toggleDesktop);
@@ -3094,7 +3094,7 @@ public class BrowserHostPlugin extends Plugin {
         if (current == null) return;
         if (address == null) return;
         if (!address.hasFocus()) address.setText(current.url);
-        titleView.setText("有所闻  /  " + abbreviated(current.title));
+        titleView.setText("新闻  /  " + abbreviated(current.title));
         tabCounter.setText(Integer.toString(tabs.size()));
         desktopButton.setTextColor(current.desktop ? accent : muted);
         progress.setText(current.error != null ? current.error : current.preparing ? "正在准备用户脚本…" : current.loading ? "正在加载…" : "");

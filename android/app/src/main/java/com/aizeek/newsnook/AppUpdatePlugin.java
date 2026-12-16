@@ -26,10 +26,8 @@ import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
-import java.security.NoSuchAlgorithmException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.json.JSONObject;
 
 /**
  * 从受信任更新源下载 APK（系统 DownloadManager + 自管通知栏进度），校验后调起安装。
@@ -47,7 +45,6 @@ public class AppUpdatePlugin extends Plugin {
 
     private volatile Long activeDownloadId = null;
     private volatile UpdateRequest activeUpdate = null;
-    private volatile DeltaCandidate activeDelta = null;
     private final ExecutorService updateIo = Executors.newSingleThreadExecutor();
     private volatile String activeFileName = null;
     private volatile String activeExpectedSha256 = null;
@@ -150,7 +147,7 @@ public class AppUpdatePlugin extends Plugin {
     }
 
     private void beginDownload(PluginCall call) {
-        // Digesting a 30MB+ installed APK, patch reconstruction and signature checks must
+        // Download preparation and signature checks must
         // not block the Capacitor bridge or the Android main thread.
         updateIo.execute(() -> {
             try {
@@ -167,19 +164,14 @@ public class AppUpdatePlugin extends Plugin {
                     readLong(call, "size"),
                     readLong(call, "versionCode")
                 );
-                DeltaCandidate selected = chooseDelta(call, request);
                 activeUpdate = request;
-                activeDelta = selected;
                 try {
-                    long downloadId = selected == null
-                        ? enqueueDownload(request.url, request.fileName, request.sha256, request.size)
-                        : enqueueDownload(selected.url, selected.fileName, selected.sha256, selected.size);
+                    long downloadId = enqueueDownload(request.url, request.fileName, request.sha256, request.size);
                     JSObject result = new JSObject();
                     result.put("downloadId", downloadId);
                     call.resolve(result);
                 } catch (Exception error) {
                     activeUpdate = null;
-                    activeDelta = null;
                     throw error;
                 }
             } catch (Exception error) {
@@ -194,58 +186,6 @@ public class AppUpdatePlugin extends Plugin {
         return value instanceof Integer || value instanceof Long ? ((Number) value).longValue() : null;
     }
 
-    private DeltaCandidate chooseDelta(PluginCall call, UpdateRequest request) {
-        JSArray candidates = call.getArray("deltas");
-        if (candidates == null || candidates.length() == 0 || candidates.length() > 16
-            || request.sha256 == null || request.size == null || request.size <= 0
-            || request.versionCode == null || request.versionCode <= 0) return null;
-        File source = installedSingleApk();
-        if (source == null) return null;
-        try {
-            String installedSha256 = AppUpdateIntegrity.sha256(source);
-            for (int index = 0; index < candidates.length(); index++) {
-                JSONObject raw = candidates.optJSONObject(index);
-                if (raw == null || !"gdiff-gzip-v1".equals(raw.optString("algorithm"))) continue;
-                String from = AppUpdateIntegrity.normalizeSha256(raw.optString("fromSha256"));
-                String sha256 = AppUpdateIntegrity.normalizeSha256(raw.optString("sha256"));
-                String fileName = raw.optString("fileName");
-                String url = raw.optString("url");
-                long size = raw.optLong("size", -1);
-                if (from == null || sha256 == null || !from.equals(installedSha256) || size <= 0) continue;
-                if (!fileName.equals("delta-" + from + "-" + request.sha256 + ".gdiff.gz")) continue;
-                if (!isAllowedDeltaUrl(url, fileName, request.url)) continue;
-                return new DeltaCandidate(source, from, url, fileName, sha256, size);
-            }
-        } catch (IOException | NoSuchAlgorithmException ignored) {
-            // Non-readable base APK or damaged metadata always falls back to the full signed APK.
-        }
-        return null;
-    }
-
-    private File installedSingleApk() {
-        android.content.pm.ApplicationInfo info = getContext().getApplicationInfo();
-        if (info.splitSourceDirs != null && info.splitSourceDirs.length > 0) return null;
-        File source = new File(info.sourceDir);
-        return source.isFile() ? source : null;
-    }
-
-    private static boolean isAllowedDeltaUrl(String url, String fileName, String fullUrl) {
-        try {
-            URI uri = URI.create(url);
-            URI full = URI.create(fullUrl);
-            if (!"https".equals(uri.getScheme()) || !"news-update.aizeek.com".equals(uri.getHost())
-                || uri.getPort() != -1 || uri.getRawQuery() != null || uri.getRawFragment() != null
-                || uri.getRawUserInfo() != null) return false;
-            String base = full.getPath();
-            if (!"news-update.aizeek.com".equals(full.getHost())
-                || !(base.startsWith("/newsnook/beta/") || base.startsWith("/newsnook/stable/"))) return false;
-            String trackPrefix = base.startsWith("/newsnook/beta/") ? "/newsnook/beta/" : "/newsnook/stable/";
-            return uri.getPath().equals(trackPrefix + "deltas/" + fileName);
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
     private long enqueueDownload(String url, String fileName, String sha256, Long size) throws IOException {
         ensureReceiverRegistered();
         Context context = getContext();
@@ -257,7 +197,7 @@ public class AppUpdatePlugin extends Plugin {
         }
 
         DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-        request.setTitle("有所闻 · 正在下载更新");
+        request.setTitle("新闻 · 正在下载更新");
         request.setDescription(fileName);
         request.setNotificationVisibility(ensureNotifier().canPost()
             ? DownloadManager.Request.VISIBILITY_HIDDEN
@@ -289,24 +229,6 @@ public class AppUpdatePlugin extends Plugin {
             this.sha256 = sha256;
             this.size = size;
             this.versionCode = versionCode;
-        }
-    }
-
-    private static final class DeltaCandidate {
-        final File source;
-        final String fromSha256;
-        final String url;
-        final String fileName;
-        final String sha256;
-        final long size;
-
-        DeltaCandidate(File source, String fromSha256, String url, String fileName, String sha256, long size) {
-            this.source = source;
-            this.fromSha256 = fromSha256;
-            this.url = url;
-            this.fileName = fileName;
-            this.sha256 = sha256;
-            this.size = size;
         }
     }
 
@@ -354,10 +276,6 @@ public class AppUpdatePlugin extends Plugin {
             return;
         }
         try {
-            if (activeDelta != null && activeDownloadId != null && activeDownloadId == downloadId) {
-                call.reject("差分安装包尚在合成中");
-                return;
-            }
             File apk = resolveDownloadedFile(downloadId);
             if (apk == null || !apk.exists()) {
                 call.reject("安装包不存在");
@@ -433,8 +351,7 @@ public class AppUpdatePlugin extends Plugin {
             String host = uri.getHost();
             if (host == null) return false;
             String lower = host.toLowerCase();
-            return lower.equals("news-update.aizeek.com")
-                || lower.equals("github.com")
+            return lower.equals("github.com")
                 || lower.endsWith(".github.com")
                 || lower.equals("objects.githubusercontent.com")
                 || lower.endsWith(".githubusercontent.com");
@@ -472,14 +389,14 @@ public class AppUpdatePlugin extends Plugin {
         if (activeDownloadId == null || activeDownloadId != downloadId) return;
         DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
         if (manager == null) {
-            failOrFallback(downloadId, "DownloadManager 不可用");
+            failDownload(downloadId, "DownloadManager 不可用");
             return;
         }
 
         DownloadManager.Query query = new DownloadManager.Query().setFilterById(downloadId);
         try (Cursor cursor = manager.query(query)) {
             if (cursor == null || !cursor.moveToFirst()) {
-                failOrFallback(downloadId, "找不到下载记录");
+                failDownload(downloadId, "找不到下载记录");
                 return;
             }
             int statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
@@ -487,7 +404,7 @@ public class AppUpdatePlugin extends Plugin {
             int status = statusIndex >= 0 ? cursor.getInt(statusIndex) : -1;
             if (status != DownloadManager.STATUS_SUCCESSFUL) {
                 int reason = reasonIndex >= 0 ? cursor.getInt(reasonIndex) : -1;
-                failOrFallback(downloadId, "下载失败 (" + reason + ")");
+                failDownload(downloadId, "下载失败 (" + reason + ")");
                 return;
             }
             int bytesIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR);
@@ -499,7 +416,7 @@ public class AppUpdatePlugin extends Plugin {
 
         File downloaded = resolveDownloadedFile(downloadId);
         if (downloaded == null || !downloaded.isFile()) {
-            failOrFallback(downloadId, "更新文件不存在");
+            failDownload(downloadId, "更新文件不存在");
             return;
         }
 
@@ -509,42 +426,18 @@ public class AppUpdatePlugin extends Plugin {
         if (!verified.valid) {
             //noinspection ResultOfMethodCallIgnored
             downloaded.delete();
-            failOrFallback(downloadId, verified.message);
+            failDownload(downloadId, verified.message);
             return;
         }
 
         File apk = downloaded;
-        DeltaCandidate delta = activeDelta;
-        if (delta != null) {
-            try {
-                UpdateRequest target = activeUpdate;
-                if (target == null || target.sha256 == null || target.size == null) {
-                    throw new IOException("差分目标元数据缺失");
-                }
-                File output = destinationFile(target.fileName);
-                if (output == null) throw new IOException("无法创建差分目标 APK");
-                ensureNotifier().assembling();
-                apk = AppUpdateDelta.apply(
-                    delta.source, downloaded, output, delta.fromSha256, delta.sha256,
-                    delta.size, target.sha256, target.size
-                );
-                AppUpdatePackageVerifier.verify(getContext(), apk, target.versionCode);
-            } catch (Exception error) {
-                failOrFallback(downloadId, "差分合成失败: " + error.getMessage());
-                return;
-            } finally {
-                // Remove the completed delta DownloadManager record and its system notification.
-                removeDownloadRecord(downloadId);
-            }
-        } else {
-            try {
-                AppUpdatePackageVerifier.verifyIdentity(
-                    getContext(), apk, activeUpdate == null ? null : activeUpdate.versionCode
-                );
-            } catch (Exception error) {
-                emitFailed(downloadId, "install", "安装包校验失败: " + error.getMessage());
-                return;
-            }
+        try {
+            AppUpdatePackageVerifier.verifyIdentity(
+                getContext(), apk, activeUpdate == null ? null : activeUpdate.versionCode
+            );
+        } catch (Exception error) {
+            emitFailed(downloadId, "install", "安装包校验失败: " + error.getMessage());
+            return;
         }
 
         ensureNotifier().complete("下载完成，正在打开安装界面");
@@ -560,34 +453,8 @@ public class AppUpdatePlugin extends Plugin {
         }
     }
 
-    private void failOrFallback(long downloadId, String message) {
-        DeltaCandidate delta = activeDelta;
-        UpdateRequest target = activeUpdate;
-        if (delta == null || target == null) {
-            emitFailed(downloadId, "download", message);
-            return;
-        }
-        activeDelta = null; // Full fallback must never recursively retry a patch.
-        File stale = destinationFile(delta.fileName);
-        if (stale != null && stale.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            stale.delete();
-        }
-        removeDownloadRecord(downloadId);
-        try {
-            long nextId = enqueueDownload(target.url, target.fileName, target.sha256, target.size);
-            JSObject payload = new JSObject();
-            payload.put("fromDownloadId", downloadId);
-            payload.put("toDownloadId", nextId);
-            notifyListeners("downloadRedirected", payload);
-        } catch (Exception error) {
-            emitFailed(downloadId, "download", message + "；全量回退失败: " + error.getMessage());
-        }
-    }
-
-    private void removeDownloadRecord(long downloadId) {
-        DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
-        if (manager != null) manager.remove(downloadId);
+    private void failDownload(long downloadId, String message) {
+        emitFailed(downloadId, "download", message);
     }
 
     private void emitFailed(long downloadId, String kind, String message) {
@@ -609,7 +476,6 @@ public class AppUpdatePlugin extends Plugin {
             activeExpectedSha256 = null;
             activeExpectedSize = null;
             activeUpdate = null;
-            activeDelta = null;
         }
     }
 

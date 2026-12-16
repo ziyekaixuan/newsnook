@@ -435,7 +435,7 @@ export function AiSpeedReadPanel({
         if (result === 'saved') {
           notify(
             Capacitor.isNativePlatform()
-              ? `「${styleLabel}」已保存到相册「有所闻」`
+              ? `「${styleLabel}」已保存到相册「新闻」`
               : `「${styleLabel}」图片已下载`,
           )
         }

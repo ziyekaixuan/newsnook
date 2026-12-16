@@ -113,7 +113,7 @@ export function AppearanceScreen({
               <span className="h-px w-5 bg-cinnabar" aria-hidden />
               预览
             </p>
-            <h2 className="mt-3 font-display text-[22px] leading-snug text-paper">有所闻</h2>
+            <h2 className="mt-3 font-display text-[22px] leading-snug text-paper">新闻</h2>
             <p className="mt-2 text-[13px] leading-[1.85] text-paper-muted">
               灯下翻页，字要立得住，行要走得开。
             </p>

@@ -16,7 +16,7 @@ import java.util.HashSet;
  * PackageArchiveInfo may omit signingInfo on some OS versions. Compare signing certificates
  * when available; a concrete mismatch is rejected, while an unavailable archive certificate
  * defers mandatory verification to the Android system installer. A byte-for-byte target SHA
- * check has already happened before this code is called for delta output.
+ * check has already happened before this code is called.
  */
 final class AppUpdatePackageVerifier {
 

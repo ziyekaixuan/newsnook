@@ -23,12 +23,12 @@
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <!-- The system splash is always white with the canonical blue-gradient brand logo. -->
+        <!-- The system splash is always white with the bitmap brand logo. -->
         <item name="android:background">@android:color/white</item>
         <item name="android:windowBackground">@android:color/white</item>
         <item name="android:colorBackground">@android:color/white</item>
         <item name="windowSplashScreenBackground">@android:color/white</item>
-        <!-- Native VectorDrawable generated from public/logo-dark.svg; no extra animation. -->
+        <!-- Bitmap generated from assets/android-icon masters by scripts/generate-android-splash.mjs. -->
         <item name="windowSplashScreenIconBackgroundColor">@android:color/white</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>

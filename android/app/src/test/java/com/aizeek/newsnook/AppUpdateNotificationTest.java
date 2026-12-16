@@ -43,7 +43,7 @@ public class AppUpdateNotificationTest {
     public void downloadWaitsForNotificationPermissionBeforeEnqueueing() {
         TestPlugin plugin = new TestPlugin();
         JSObject options = new JSObject();
-        options.put("url", "https://news-update.aizeek.com/test.apk");
+        options.put("url", "https://github.com/ziyekaixuan/newsnook/releases/download/v1.9.4/test.apk");
         options.put("fileName", "test.apk");
         PluginCall call = new PluginCall(null, "AppUpdate", "test", "startDownload", options) {
             @Override
@@ -144,7 +144,7 @@ public class AppUpdateNotificationTest {
 
         private static JSObject options() {
             JSObject options = new JSObject();
-            options.put("url", "https://news-update.aizeek.com/test.apk");
+            options.put("url", "https://github.com/ziyekaixuan/newsnook/releases/download/v1.9.4/test.apk");
             options.put("fileName", "test.apk");
             return options;
         }

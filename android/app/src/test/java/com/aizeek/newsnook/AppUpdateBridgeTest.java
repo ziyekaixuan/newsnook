@@ -9,8 +9,6 @@ import android.content.Context;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.PluginCall;
-import java.io.File;
-import java.nio.file.Files;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
@@ -24,35 +22,15 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 33)
 public class AppUpdateBridgeTest {
     @Test
-    public void selectsMatchingDeltaForJsonIntegerMetadata() throws Exception {
-        assertDownloadSelection(true);
-    }
-
-    @Test
-    public void downloadsFullApkWhenRebuiltSourceDoesNotMatchDelta() throws Exception {
-        assertDownloadSelection(false);
-    }
-
-    private void assertDownloadSelection(boolean matchingSource) throws Exception {
+    public void downloadsFullApkFromGitHubRelease() throws Exception {
         Application context = RuntimeEnvironment.getApplication();
-        File source = new File(context.getCacheDir(), "installed.apk");
-        Files.write(source.toPath(), new byte[] { 1, 2, 3 });
-        String originalSource = context.getApplicationInfo().sourceDir;
-        context.getApplicationInfo().sourceDir = source.getAbsolutePath();
-        String from = matchingSource ? AppUpdateIntegrity.sha256(source) : "c".repeat(64);
-        String target = "a".repeat(64);
-        String patchName = "delta-" + from + "-" + target + ".gdiff.gz";
-        String patchUrl = "https://news-update.aizeek.com/newsnook/beta/deltas/" + patchName;
-        JSObject options = new JSObject("{\"size\":32308608,\"versionCode\":10811013}");
-        String fullUrl = "https://news-update.aizeek.com/newsnook/beta/new.apk";
+        String fullUrl =
+            "https://github.com/ziyekaixuan/newsnook/releases/download/v1.9.5/"
+                + "newsnook-1.9.5-cloud-release.apk";
+        JSObject options = new JSObject("{\"size\":32308608,\"versionCode\":10905013}");
         options.put("url", fullUrl);
-        options.put("fileName", "new.apk");
-        options.put("sha256", target);
-        options.put("deltas", new com.getcapacitor.JSArray("[{"
-            + "\"algorithm\":\"gdiff-gzip-v1\",\"fromSha256\":\"" + from
-            + "\",\"sha256\":\"" + "b".repeat(64)
-            + "\",\"fileName\":\"" + patchName + "\",\"url\":\"" + patchUrl
-            + "\",\"size\":1180797}]"));
+        options.put("fileName", "newsnook-1.9.5-cloud-release.apk");
+        options.put("sha256", "a".repeat(64));
         CountDownLatch finished = new CountDownLatch(1);
         long[] downloadId = new long[1];
         PluginCall call = new PluginCall(null, "AppUpdate", "test", "startDownload", options) {
@@ -72,10 +50,35 @@ public class AppUpdateBridgeTest {
             assertTrue("Download should be enqueued", finished.await(10, TimeUnit.SECONDS));
             DownloadManager manager = context.getSystemService(DownloadManager.class);
             DownloadManager.Request request = Shadows.shadowOf(manager).getRequest(downloadId[0]);
-            assertEquals(matchingSource ? patchUrl : fullUrl, Shadows.shadowOf(request).getUri().toString());
+            assertEquals(fullUrl, Shadows.shadowOf(request).getUri().toString());
         } finally {
             plugin.handleOnDestroy();
-            context.getApplicationInfo().sourceDir = originalSource;
+        }
+    }
+
+    @Test
+    public void rejectsFormerCdnDownloadHost() {
+        Application context = RuntimeEnvironment.getApplication();
+        JSObject options = new JSObject();
+        options.put("url", "https://news-update.aizeek.com/newsnook/stable/test.apk");
+        options.put("fileName", "test.apk");
+        String[] rejection = new String[1];
+        PluginCall call = new PluginCall(null, "AppUpdate", "test", "startDownload", options) {
+            @Override public void reject(String message) {
+                rejection[0] = message;
+            }
+        };
+        AppUpdatePlugin plugin = new AppUpdatePlugin() {
+            @Override public Context getContext() { return context; }
+            @Override public PermissionState getPermissionState(String alias) {
+                return PermissionState.GRANTED;
+            }
+        };
+        try {
+            plugin.startDownload(call);
+            assertEquals("不允许的下载地址", rejection[0]);
+        } finally {
+            plugin.handleOnDestroy();
         }
     }
 }

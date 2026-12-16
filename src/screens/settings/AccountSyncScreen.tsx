@@ -374,7 +374,7 @@ export function AccountSyncScreen({ account, sync, runtime, onBack }: Props) {
               </span>
               <h2 className="font-display text-[19px] text-paper">同一份订阅，随处可读</h2>
               <p className="max-w-xs text-[12px] leading-relaxed text-paper-faint">
-                登录后同步订阅源、分类排序、应用配置与密钥；不登录也能完整使用「有所闻」。
+                登录后同步订阅源、分类排序、应用配置与密钥；不登录也能完整使用「新闻」。
               </p>
             </div>
 
@@ -603,7 +603,7 @@ export function AccountSyncScreen({ account, sync, runtime, onBack }: Props) {
             )}
 
             <p className="mt-6 border-t border-haze/60 px-1 pt-4 text-[11px] leading-relaxed text-paper-faint">
-              不登录也能完整使用「有所闻」：订阅、正文抽取、离线缓存与全部本地设置都不依赖账户。
+              不登录也能完整使用「新闻」：订阅、正文抽取、离线缓存与全部本地设置都不依赖账户。
               登录只同步订阅源、分类排序、应用配置与密钥；正文、缓存、稍后读、已读、阅读位置永远只留在本机。
             </p>
           </div>

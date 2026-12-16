@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   ChevronDown,
   Eye,
   EyeOff,
-  Languages,
   ListRestart,
   LoaderCircle,
   Plus,
@@ -18,11 +17,9 @@ import {
   aiProviderById,
   createAiProviderId,
   resolveAiFeatureConfig,
-  withLegacyOpenAiMirror,
   type AiFeatureId,
 } from '../../features/translation/aiConfig'
 import { listOpenAiModels } from '../../features/translation/openai'
-import { createTranslationProvider } from '../../features/translation/providers'
 import type { AiPrefs, AiProviderConfig, TranslationPrefs } from '../../features/translation/types'
 
 interface Props {
@@ -85,32 +82,20 @@ export function AiProviderSettings({ prefs, onChange }: Props) {
   const [expandedProviderId, setExpandedProviderId] = useState<string | null>(
     () => prefs.ai.providers[0]?.id ?? null,
   )
-  const [expandedFeature, setExpandedFeature] = useState<AiFeatureId | null>('translation')
+  const [expandedFeature, setExpandedFeature] = useState<AiFeatureId | null>('speedRead')
   const modelRequestRef = useRef(0)
   const [providerPicker, setProviderPicker] = useState<AiFeatureId | null>(null)
   const [modelPicker, setModelPicker] = useState<AiFeatureId | null>(null)
   const [remoteModels, setRemoteModels] = useState<string[]>([])
   const [modelListState, setModelListState] = useState<AsyncState>('idle')
   const [modelListMessage, setModelListMessage] = useState('')
-  const [testState, setTestState] = useState<AsyncState>('idle')
-  const [testMessage, setTestMessage] = useState('')
-  const [translationConcurrencyDraft, setTranslationConcurrencyDraft] = useState(() =>
-    String(prefs.ai.translation.concurrency),
-  )
-
-  useEffect(() => {
-    setTranslationConcurrencyDraft(String(prefs.ai.translation.concurrency))
-  }, [prefs.ai.translation.concurrency])
-
   const providerOptions = useMemo(
     () => prefs.ai.providers.map((provider) => ({ id: provider.id, label: provider.name })),
     [prefs.ai.providers],
   )
 
   const commitAi = (ai: AiPrefs) => {
-    onChange(withLegacyOpenAiMirror({ ...prefs, ai }))
-    setTestState('idle')
-    setTestMessage('')
+    onChange({ ...prefs, ai })
   }
 
   const updateProvider = (providerId: string, patch: Partial<AiProviderConfig>) => {
@@ -150,10 +135,6 @@ export function AiProviderSettings({ prefs, onChange }: Props) {
     const fallbackId = providers[0].id
     commitAi({
       providers,
-      translation:
-        prefs.ai.translation.providerId === providerId
-          ? { ...prefs.ai.translation, providerId: fallbackId, model: '' }
-          : prefs.ai.translation,
       speedRead:
         prefs.ai.speedRead.providerId === providerId
           ? { ...prefs.ai.speedRead, providerId: fallbackId, model: '' }
@@ -163,16 +144,9 @@ export function AiProviderSettings({ prefs, onChange }: Props) {
   }
 
   const updateFeature = (
-    feature: AiFeatureId,
-    patch: { providerId?: string; model?: string; concurrency?: number },
+    _feature: AiFeatureId,
+    patch: { providerId?: string; model?: string },
   ) => {
-    if (feature === 'translation') {
-      commitAi({
-        ...prefs.ai,
-        translation: { ...prefs.ai.translation, ...patch },
-      })
-      return
-    }
     commitAi({
       ...prefs.ai,
       speedRead: {
@@ -202,31 +176,7 @@ export function AiProviderSettings({ prefs, onChange }: Props) {
     }
   }
 
-  const testAiTranslation = async () => {
-    setTestState('working')
-    setTestMessage('正在连接…')
-    try {
-      const provider = createTranslationProvider('openai', resolveAiFeatureConfig(prefs, 'translation'))
-      const [translated] = await provider.translate({
-        texts: ['The world is full of stories.'],
-        sourceLanguage: prefs.sourceLanguage,
-        targetLanguage: prefs.targetLanguage,
-      })
-      setTestState('success')
-      setTestMessage(`连接成功 · ${translated}`)
-    } catch (error) {
-      setTestState('error')
-      setTestMessage(error instanceof Error ? error.message : '连接失败')
-    }
-  }
-
   const features = [
-    {
-      id: 'translation' as const,
-      title: 'AI 翻译',
-      caption: '正文与信息流翻译',
-      icon: Languages,
-    },
     {
       id: 'speedRead' as const,
       title: 'AI 速读',
@@ -437,34 +387,6 @@ export function AiProviderSettings({ prefs, onChange }: Props) {
                       onChange={(model) => updateFeature(feature.id, { model })}
                     />
 
-                    {feature.id === 'translation' && (
-                      <Field
-                        label="最大并发"
-                        type="number"
-                        min={1}
-                        max={10}
-                        value={translationConcurrencyDraft}
-                        onChange={(raw) => {
-                          setTranslationConcurrencyDraft(raw)
-                          if (!raw.trim()) return
-                          const value = Number(raw)
-                          if (!Number.isInteger(value) || value < 1 || value > 10) return
-                          updateFeature('translation', { concurrency: value })
-                        }}
-                        onBlur={() => {
-                          const value = Number(translationConcurrencyDraft)
-                          if (
-                            !translationConcurrencyDraft.trim() ||
-                            !Number.isInteger(value) ||
-                            value < 1 ||
-                            value > 10
-                          ) {
-                            setTranslationConcurrencyDraft(String(prefs.ai.translation.concurrency))
-                          }
-                        }}
-                      />
-                    )}
-
                     <button
                       type="button"
                       disabled={modelListState === 'working' || !provider.endpoint.trim() || !provider.apiKey.trim()}
@@ -486,35 +408,6 @@ export function AiProviderSettings({ prefs, onChange }: Props) {
                       </p>
                     )}
 
-                    {feature.id === 'translation' && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={
-                            testState === 'working' ||
-                            !provider.endpoint.trim() ||
-                            !provider.apiKey.trim() ||
-                            !selection.model.trim()
-                          }
-                          onClick={() => void testAiTranslation()}
-                          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-cinnabar/50 bg-cinnabar/12 px-4 text-[12px] text-paper disabled:opacity-35"
-                        >
-                          {testState === 'working' ? (
-                            <LoaderCircle size={14} className="animate-spin" />
-                          ) : (
-                            <Languages size={14} />
-                          )}
-                          测试 AI 翻译
-                        </button>
-                        {testMessage && (
-                          <p
-                            className={`text-[11px] leading-relaxed ${testState === 'error' ? 'text-cinnabar-fg' : 'text-paper-faint'}`}
-                          >
-                            {testMessage}
-                          </p>
-                        )}
-                      </>
-                    )}
                   </div>
                 )}
               </li>
@@ -525,7 +418,7 @@ export function AiProviderSettings({ prefs, onChange }: Props) {
 
       <OptionPickerDialog
         open={Boolean(providerPicker && activePickerSelection)}
-        title={providerPicker === 'speedRead' ? 'AI 速读提供商' : 'AI 翻译提供商'}
+        title="AI 速读提供商"
         value={activePickerSelection?.providerId ?? prefs.ai.providers[0].id}
         options={providerOptions}
         onCancel={() => setProviderPicker(null)}
@@ -558,7 +451,7 @@ export function AiProviderSettings({ prefs, onChange }: Props) {
 
       <OptionPickerDialog
         open={Boolean(modelPicker && remoteModels.length)}
-        title={modelPicker === 'speedRead' ? '选择 AI 速读模型' : '选择 AI 翻译模型'}
+        title="选择 AI 速读模型"
         value={
           modelSelection?.model && remoteModels.includes(modelSelection.model)
             ? modelSelection.model

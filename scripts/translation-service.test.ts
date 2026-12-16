@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { parseHTML } from 'linkedom'
 
 import { normalizeTranslationPrefs } from '../src/features/translation/config'
-import { DeepLXProvider, GoogleProvider } from '../src/features/translation/providers'
+import { AzureProvider, GoogleProvider } from '../src/features/translation/providers'
 import { TranslationService } from '../src/features/translation/service'
 import type { TranslationProvider } from '../src/features/translation/types'
 
@@ -50,12 +50,21 @@ const normalized = normalizeTranslationPrefs({
   provider: 'unknown',
   sourceLanguage: 'en',
   targetLanguage: 'en',
+  translateFeed: false,
   cloud: { google: { apiKey: 'local-key', endpoint: 'https://example.com' } },
 })
 assert.equal(normalized.provider, 'mlkit')
 assert.equal(normalized.displayMode, 'replace')
 assert.notEqual(normalized.sourceLanguage, normalized.targetLanguage)
-assert.equal(normalized.cloud.google.apiKey, 'local-key')
+assert.equal('cloud' in normalized, false, '归一化后不再保留 cloud 配置')
+assert.equal(normalized.translateFeed, true, '外文标题始终自动翻译，旧 false 也强制开启')
+for (const legacyProvider of ['deepl', 'deeplx', 'openai']) {
+  assert.equal(
+    normalizeTranslationPrefs({ provider: legacyProvider }).provider,
+    'mlkit',
+    `旧 provider ${legacyProvider} 回落 mlkit`,
+  )
+}
 
 const normalizedAuto = normalizeTranslationPrefs({})
 assert.equal(normalizedAuto.sourceLanguage, 'auto')
@@ -107,44 +116,129 @@ assert.match(tradToSimp.html, /媒体/)
 assert.doesNotMatch(tradToSimp.html, /國際|關注|經濟/)
 
 const originalFetch = globalThis.fetch
-const requests: { url: string; body: unknown; authorization: string | null }[] = []
-globalThis.fetch = async (input, init) => {
-  const headers = new Headers(init?.headers)
-  const body = JSON.parse(String(init?.body)) as { text?: string | string[] }
-  requests.push({
-    url: String(input),
-    body,
-    authorization: headers.get('Authorization'),
+
+// Google 主通道：translateHtml 批量请求、<br> 换行与 HTML 实体还原
+{
+  const requests: { url: string; body: unknown; headers: Headers }[] = []
+  globalThis.fetch = async (input, init) => {
+    const body = JSON.parse(String(init?.body)) as unknown
+    requests.push({ url: String(input), body, headers: new Headers(init?.headers) })
+    return Response.json([['你好', '第一行<br>第二行 &amp; 更多'], 'en'])
+  }
+  const google = new GoogleProvider()
+  const result = await google.translate({
+    texts: ['Hello', 'Line1\nLine2'],
+    sourceLanguage: 'en',
+    targetLanguage: 'zh-Hans',
   })
-  const text = typeof body.text === 'string' ? body.text : body.text?.[0] ?? ''
-  return Response.json({ code: 200, data: `LX:${text}` })
+  assert.deepEqual(result, ['你好', '第一行\n第二行 & 更多'])
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].url, 'https://translate-pa.googleapis.com/v1/translateHtml')
+  assert.equal(requests[0].headers.get('content-type'), 'application/json+protobuf')
+  assert.ok((requests[0].headers.get('x-goog-api-key') ?? '').length > 10)
+  assert.deepEqual(requests[0].body, [[['Hello', 'Line1<br>Line2'], 'en', 'zh-CN'], 'wt_lib'])
 }
 
-const deepLx = new DeepLXProvider({
-  apiKey: '',
-  endpoint: 'https://deeplx.example/path-token/translate',
-})
-const deepLxResult = await deepLx.translate({
-  texts: ['Hello', 'World'],
-  sourceLanguage: 'en',
-  targetLanguage: 'zh-Hans',
-})
-assert.deepEqual(deepLxResult, ['LX:Hello', 'LX:World'])
-assert.equal(requests.length, 2)
-assert.equal(requests[0].url, 'https://deeplx.example/path-token/translate')
-assert.equal(requests[0].authorization, null)
-assert.deepEqual(requests[0].body, {
-  text: 'Hello',
-  source_lang: 'EN',
-  target_lang: 'ZH',
-})
+// Google auto：source 传 auto
+{
+  let autoBody: unknown = null
+  globalThis.fetch = async (_input, init) => {
+    autoBody = JSON.parse(String(init?.body)) as unknown
+    return Response.json([['自动译文'], 'en'])
+  }
+  await new GoogleProvider().translate({
+    texts: ['Hello world for auto detect'],
+    sourceLanguage: 'auto',
+    targetLanguage: 'zh-Hans',
+  })
+  assert.deepEqual(autoBody, [[['Hello world for auto detect'], 'auto', 'zh-CN'], 'wt_lib'])
+}
+
+// Google 主通道失败：逐段回退 gtx GET，sentences[].trans 拼接
+{
+  const urls: string[] = []
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    urls.push(url)
+    if (url.includes('translateHtml')) {
+      return Response.json({ error: { message: 'boom' } }, { status: 500 })
+    }
+    const parsed = new URL(url)
+    assert.equal(parsed.origin + parsed.pathname, 'https://translate.googleapis.com/translate_a/single')
+    assert.equal(parsed.searchParams.get('client'), 'gtx')
+    assert.equal(parsed.searchParams.get('dt'), 't')
+    assert.equal(parsed.searchParams.get('dj'), '1')
+    assert.equal(parsed.searchParams.get('ie'), 'UTF-8')
+    assert.equal(parsed.searchParams.get('sl'), 'en')
+    assert.equal(parsed.searchParams.get('tl'), 'zh-CN')
+    return Response.json({
+      sentences: [{ trans: '译:' }, { trans: parsed.searchParams.get('q') ?? '' }],
+    })
+  }
+  const result = await new GoogleProvider().translate({
+    texts: ['Hello', 'World'],
+    sourceLanguage: 'en',
+    targetLanguage: 'zh-Hans',
+  })
+  assert.deepEqual(result, ['译:Hello', '译:World'])
+  assert.equal(urls.length, 3, '主通道 1 次 + 逐段 gtx 2 次')
+}
+
+// Google abort 不回退 gtx
+{
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    throw new DOMException('翻译已取消', 'AbortError')
+  }
+  await assert.rejects(
+    () =>
+      new GoogleProvider().translate({
+        texts: ['Hello'],
+        sourceLanguage: 'en',
+        targetLanguage: 'zh-Hans',
+      }),
+    (error: unknown) => error instanceof DOMException && error.name === 'AbortError',
+  )
+  assert.equal(calls, 1)
+}
+
+// Microsoft Edge 免费端点：纯字符串数组 body、无鉴权头、auto 时 from 为空
+{
+  const requests: { url: string; body: unknown; headers: Headers }[] = []
+  globalThis.fetch = async (input, init) => {
+    requests.push({
+      url: String(input),
+      body: JSON.parse(String(init?.body)) as unknown,
+      headers: new Headers(init?.headers),
+    })
+    return Response.json([
+      { translations: [{ text: '你好' }] },
+      { translations: [{ text: '世界' }] },
+    ])
+  }
+  const result = await new AzureProvider().translate({
+    texts: ['Hello', 'World'],
+    sourceLanguage: 'auto',
+    targetLanguage: 'zh-Hans',
+  })
+  assert.deepEqual(result, ['你好', '世界'])
+  const parsed = new URL(requests[0].url)
+  assert.equal(parsed.origin + parsed.pathname, 'https://edge.microsoft.com/translate/translatetext')
+  assert.equal(parsed.searchParams.get('from'), '')
+  assert.equal(parsed.searchParams.get('to'), 'zh-Hans')
+  assert.equal(parsed.searchParams.get('isEnterpriseClient'), 'false')
+  assert.deepEqual(requests[0].body, ['Hello', 'World'])
+  assert.equal(requests[0].headers.get('authorization'), null)
+  assert.equal(requests[0].headers.get('ocp-apim-subscription-key'), null)
+}
 
 globalThis.fetch = originalFetch
 
 // Test streaming onPartial progressive updates
 const streamingPartials: string[] = []
 const progressiveProvider: TranslationProvider = {
-  id: 'deeplx',
+  id: 'google',
   async translate(request) {
     const results: string[] = []
     for (let i = 0; i < request.texts.length; i++) {
@@ -179,7 +273,7 @@ assert.match(
 // 长文部分失败时，异常抛出前必须强制 flush 最新成功段，不能被 120ms 节流吞掉。
 const retainedPartials: { title: string; html: string }[] = []
 const partialFailureProvider: TranslationProvider = {
-  id: 'openai',
+  id: 'azure',
   async translate(request) {
     request.onBatch?.(['译:Partial Title'], 0)
     request.onBatch?.(['译:First paragraph.'], 1)
@@ -210,16 +304,13 @@ assert.match(retainedLatest.html, /译:Third paragraph\./)
 // Test Google batching limits (10 items per batch)
 const batchSizes: number[] = []
 globalThis.fetch = async (_input, init) => {
-  const body = JSON.parse(String(init?.body)) as { q?: string[] }
-  if (body.q) batchSizes.push(body.q.length)
-  return Response.json({
-    data: {
-      translations: (body.q ?? []).map((t) => ({ translatedText: `G:${t}` })),
-    },
-  })
+  const body = JSON.parse(String(init?.body)) as [[string[], string, string], string]
+  const texts = body[0][0]
+  batchSizes.push(texts.length)
+  return Response.json([texts.map((t) => `G:${t}`), 'en'])
 }
 
-const google = new GoogleProvider({ apiKey: 'key', endpoint: 'https://translation.googleapis.com' })
+const google = new GoogleProvider()
 const twentyFiveTexts = Array.from({ length: 25 }, (_, i) => `Paragraph ${i + 1}`)
 const googleResults = await google.translate({
   texts: twentyFiveTexts,
@@ -228,45 +319,6 @@ const googleResults = await google.translate({
 })
 assert.equal(googleResults.length, 25)
 assert.deepEqual(batchSizes, [10, 10, 5]) // 10 paragraphs per batch rolling!
-
-// Google auto: omit source field
-let googleAutoBody: Record<string, unknown> | null = null
-globalThis.fetch = async (_input, init) => {
-  googleAutoBody = JSON.parse(String(init?.body)) as Record<string, unknown>
-  return Response.json({
-    data: { translations: [{ translatedText: 'G:auto' }] },
-  })
-}
-await google.translate({
-  texts: ['Hello world for auto detect'],
-  sourceLanguage: 'auto',
-  targetLanguage: 'zh-Hans',
-})
-assert.ok(googleAutoBody)
-assert.equal('source' in googleAutoBody, false)
-assert.equal(googleAutoBody.target, 'zh-CN')
-
-// Test DeepLX concurrency limit (max 3 concurrent requests)
-let activeConcurrent = 0
-let maxConcurrentObserved = 0
-globalThis.fetch = async (_input, init) => {
-  activeConcurrent++
-  if (activeConcurrent > maxConcurrentObserved) {
-    maxConcurrentObserved = activeConcurrent
-  }
-  const body = JSON.parse(String(init?.body)) as { text?: string }
-  await new Promise((r) => setTimeout(r, 10))
-  activeConcurrent--
-  return Response.json({ code: 200, data: `LX:${body.text}` })
-}
-
-const deepLxConcurrency = new DeepLXProvider({ apiKey: '', endpoint: 'https://deeplx.example/translate' })
-await deepLxConcurrency.translate({
-  texts: twentyFiveTexts,
-  sourceLanguage: 'en',
-  targetLanguage: 'zh-Hans',
-})
-assert.ok(maxConcurrentObserved <= 3, `Max concurrent requests was ${maxConcurrentObserved}, expected <= 3`)
 
 globalThis.fetch = originalFetch
 

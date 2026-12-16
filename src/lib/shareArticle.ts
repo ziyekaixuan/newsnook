@@ -2,7 +2,7 @@
  * 把当前文章丢给系统分享面板：标题 + 站内短链。
  *
  * 主链接固定是 `news.aizeek.com/a/<token>`（见 lib/shareLink），
- * 对方点开后在「有所闻」网页版站内读全文，而不是被甩到出版社页面。
+ * 对方点开后在「新闻」网页版站内读全文，而不是被甩到出版社页面。
  *
  * 与 imageActions 的图片分享同一条路：Android 走 @capacitor/share，
  * Web 优先 Web Share API，浏览器不支持时降级为复制链接。全程不经服务端。

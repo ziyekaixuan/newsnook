@@ -1,6 +1,6 @@
 /**
  * AI Provider 同步：普通设置不含 Key，动态 Secret 使用稳定 Provider id，
- * 翻译与速读的独立 Provider/Model 往返后保持一致。
+ * 速读 Provider/Model 往返后保持一致。
  * 用法：npm run build:contracts && npx tsx scripts/ai-provider-sync.test.ts
  */
 import assert from 'node:assert/strict'
@@ -28,7 +28,7 @@ function stateWithProviders(): LocalRuntimeState {
       ...base,
       translation: {
         ...base.translation,
-        provider: 'openai',
+        provider: 'google',
         ai: {
           providers: [
             {
@@ -73,7 +73,8 @@ assert.ok(setting)
 const serialized = JSON.stringify(setting.payload)
 assert.equal(serialized.includes('translation-secret'), false)
 assert.equal(serialized.includes('reader-secret'), false)
-assert.ok(serialized.includes('translation-model'))
+assert.equal(serialized.includes('translation-model'), false, '已删除的 ai.translation 不再投影')
+assert.equal(serialized.includes('"cloud"'), false, 'translation setting 不再投影 cloud')
 assert.ok(serialized.includes('speed-model'))
 assert.ok(serialized.includes('allowInsecureHttp'), 'HTTP consent is ordinary non-secret provider metadata')
 
@@ -84,8 +85,8 @@ assert.deepEqual(projection[entityKey('secret', aiProviderSecretKey('reader'))]?
   value: 'reader-secret',
 })
 assert.deepEqual(projection[entityKey('secret', LEGACY_OPENAI_SECRET_KEY)]?.payload, {
-  value: 'translation-secret',
-})
+  value: 'reader-secret',
+}, 'legacy secret 镜像当前 AI 速读 Provider 的 Key')
 
 const fresh: LocalRuntimeState = {
   prefs: normalizePreferences(DEFAULT_PREFERENCES),
@@ -94,13 +95,6 @@ const fresh: LocalRuntimeState = {
 }
 const restored = applyRemoteRecords(fresh, recordsFrom(source))
 
-assert.deepEqual(resolveAiFeatureConfig(restored.prefs.translation, 'translation'), {
-  endpoint: 'https://translate.example.test/v1',
-  apiKey: 'translation-secret',
-  model: 'translation-model',
-  concurrency: 3,
-  allowInsecureHttp: true,
-})
 assert.deepEqual(resolveAiFeatureConfig(restored.prefs.translation, 'speedRead'), {
   endpoint: 'https://reader.example.test/v1',
   apiKey: 'reader-secret',
@@ -120,9 +114,9 @@ const oldClientChanged = applyRemoteRecords(restored, [
   },
 ])
 assert.equal(
-  resolveAiFeatureConfig(oldClientChanged.prefs.translation, 'translation').apiKey,
+  resolveAiFeatureConfig(oldClientChanged.prefs.translation, 'speedRead').apiKey,
   'changed-by-old-client',
-  '旧客户端更新 legacy OpenAI Key 时，新客户端应迁移到当前 AI 翻译 Provider',
+  '旧客户端更新 legacy OpenAI Key 时，新客户端应迁移到当前 AI 速读 Provider',
 )
 
 const oldClientCleared = applyRemoteRecords(oldClientChanged, [
@@ -136,9 +130,9 @@ const oldClientCleared = applyRemoteRecords(oldClientChanged, [
   },
 ])
 assert.equal(
-  resolveAiFeatureConfig(oldClientCleared.prefs.translation, 'translation').apiKey,
+  resolveAiFeatureConfig(oldClientCleared.prefs.translation, 'speedRead').apiKey,
   '',
-  '旧客户端清空 legacy OpenAI Key 时，新客户端也应清空当前 AI 翻译 Provider Key',
+  '旧客户端清空 legacy OpenAI Key 时，新客户端也应清空当前 AI 速读 Provider Key',
 )
 
 console.log('All AI provider sync tests passed.')

@@ -26,7 +26,8 @@ import {
   collectSecrets,
   projectLocalState,
   stripSecrets,
-  translationSecretKey,
+  LEGACY_OPENAI_SECRET_KEY,
+  aiProviderSecretKey,
 } from '../src/features/sync/projection'
 import { loadPreferences, savePreferences } from '../src/lib/storage'
 import { DEFAULT_PREFERENCES, normalizePreferences, type Preferences } from '../src/sources/preferences'
@@ -74,9 +75,12 @@ function prefsWithSecrets(): Preferences {
     ...base,
     translation: {
       ...base.translation,
-      cloud: {
-        ...base.translation.cloud,
-        openai: { ...base.translation.cloud.openai, apiKey: OPENAI_KEY },
+      ai: {
+        ...base.translation.ai,
+        providers: base.translation.ai.providers.map((provider, index) =>
+          index === 0 ? { ...provider, apiKey: OPENAI_KEY } : provider,
+        ),
+        speedRead: { ...base.translation.ai.speedRead, model: 'gpt-4o-mini' },
       },
     },
     proxy: { ...base.proxy, proxyUrl: PROXY_URL },
@@ -93,16 +97,17 @@ function reset(): void {
 {
   const prefs = prefsWithSecrets()
   const collected = collectSecrets(prefs)
-  assert.equal(collected[translationSecretKey('openai')], OPENAI_KEY)
+  assert.equal(collected[LEGACY_OPENAI_SECRET_KEY], OPENAI_KEY)
   assert.equal(collected[PROXY_URL_SECRET_KEY], PROXY_URL)
-  assert.equal(Object.keys(collected).length, 2, '空值不进结果')
+  assert.equal(collected[aiProviderSecretKey('openai')], OPENAI_KEY)
+  assert.equal(Object.keys(collected).length, 3, 'legacy 镜像 + AI Provider + 代理；空值不进结果')
 
   const stripped = stripSecrets(prefs)
-  assert.equal(stripped.translation.cloud.openai.apiKey, '')
+  assert.equal(stripped.translation.ai.providers[0].apiKey, '')
   assert.equal(stripped.proxy.proxyUrl, '')
   assert.equal(
-    stripped.translation.cloud.openai.model,
-    prefs.translation.cloud.openai.model,
+    stripped.translation.ai.speedRead.model,
+    prefs.translation.ai.speedRead.model,
     '净化只动密钥字段',
   )
   assert.equal(JSON.stringify(stripped).includes(OPENAI_KEY), false)
@@ -130,17 +135,17 @@ function reset(): void {
   const persisted = JSON.stringify(loadPreferences())
   assert.equal(persisted.includes(OPENAI_KEY), false, '普通存储不再有 API Key')
   assert.equal(persisted.includes('proxy.example.test'), false, '普通存储不再有代理地址')
-  assert.equal(await store.get(secureSecretKey(translationSecretKey('openai'))), OPENAI_KEY)
+  assert.equal(await store.get(secureSecretKey(LEGACY_OPENAI_SECRET_KEY)), OPENAI_KEY)
   assert.equal(await store.get(secureSecretKey(PROXY_URL_SECRET_KEY)), PROXY_URL)
 
   // 幂等：再跑一次没有可搬的值，也不会把 Keystore 里的值擦掉
   await migrateLegacyNativeSecretsOnce(store)
-  assert.equal(await store.get(secureSecretKey(translationSecretKey('openai'))), OPENAI_KEY)
+  assert.equal(await store.get(secureSecretKey(LEGACY_OPENAI_SECRET_KEY)), OPENAI_KEY)
 
   // 冷启动回填：运行时偏好重新拿到明文
   await hydrateRuntimeSecrets(store)
   const runtime = withRuntimeSecrets(normalizePreferences(loadPreferences()))
-  assert.equal(runtime.translation.cloud.openai.apiKey, OPENAI_KEY, '翻译运行时照常拿到密钥')
+  assert.equal(runtime.translation.ai.providers[0].apiKey, OPENAI_KEY, 'AI 运行时照常拿到密钥')
   assert.equal(runtime.proxy.proxyUrl, PROXY_URL, '代理运行时照常拿到地址')
 
   // 之后的每一次普通持久化仍然不带明文
@@ -180,13 +185,13 @@ function reset(): void {
 
   const withKey = prefsWithSecrets()
   await persistRuntimeSecrets(withKey, store)
-  assert.equal(await store.get(secureSecretKey(translationSecretKey('openai'))), OPENAI_KEY)
+  assert.equal(await store.get(secureSecretKey(LEGACY_OPENAI_SECRET_KEY)), OPENAI_KEY)
   assert.equal(getRuntimeSecrets()[PROXY_URL_SECRET_KEY], PROXY_URL)
 
   const cleared = stripSecrets(withKey)
   await persistRuntimeSecrets(cleared, store)
   assert.equal(
-    await store.get(secureSecretKey(translationSecretKey('openai'))),
+    await store.get(secureSecretKey(LEGACY_OPENAI_SECRET_KEY)),
     null,
     '清空密钥连带删掉 Keystore 条目',
   )
@@ -210,7 +215,7 @@ function reset(): void {
     false,
     '普通设置实体里没有密钥',
   )
-  assert.deepEqual(projection[`secret:${translationSecretKey('openai')}`]?.payload, {
+  assert.deepEqual(projection[`secret:${LEGACY_OPENAI_SECRET_KEY}`]?.payload, {
     value: OPENAI_KEY,
   })
 }

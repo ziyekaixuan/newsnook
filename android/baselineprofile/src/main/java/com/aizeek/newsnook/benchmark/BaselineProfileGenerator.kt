@@ -14,7 +14,7 @@ class BaselineProfileGenerator {
     @get:Rule val profileRule = BaselineProfileRule()
 
     @Test fun startup() = profileRule.collect(
-        packageName = "com.aizeek.newsnook.benchmark",
+        packageName = "io.github.ziyekaixuan.newsnook.benchmark",
         includeInStartupProfile = true,
         maxIterations = 10,
         stableIterations = 3,

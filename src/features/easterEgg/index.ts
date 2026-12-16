@@ -1,4 +1,4 @@
-export const BRAND_TITLE = '有所闻'
+export const BRAND_TITLE = '新闻'
 
 export { useEasterEggTrigger } from './useEasterEggTrigger'
 export { EasterEggShell } from './EasterEggShell'

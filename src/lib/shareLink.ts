@@ -105,7 +105,7 @@ export function shareLeadText(input?: string): string | undefined {
  * 超长标题由 encodeShareToken 自行丢弃，导语则按上限截断）。
  *
  * `bodyHtml` 是可选的正文兜底：分享深链打开的文章列表摘要为空，
- * 这时从已抽好的正文开头取一段，卡片小字才不会落回「点击在有所闻中阅读全文」。
+ * 这时从已抽好的正文开头取一段，卡片小字才不会落回「点击在新闻中阅读全文」。
  */
 export function sharePayloadFromArticle(
   article: Article,

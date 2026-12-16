@@ -87,9 +87,6 @@ async function ensureNativeListeners(): Promise<void> {
     if (activeDownloadId === downloadId) activeDownloadId = null
     setUi({ downloading: false, lastManualMessage: undefined })
   })
-  await AppUpdateNative.addListener('downloadRedirected', ({ fromDownloadId, toDownloadId }) => {
-    if (activeDownloadId === fromDownloadId) activeDownloadId = toDownloadId
-  })
   await AppUpdateNative.addListener('downloadFailed', ({ downloadId, message, kind }) => {
     if (activeDownloadId === downloadId) activeDownloadId = null
     const fallback =
@@ -246,7 +243,6 @@ export async function beginUpdate(release: LatestReleaseInfo): Promise<BeginUpda
       sha256: release.sha256,
       size: release.size,
       versionCode: androidVersionCode(release.version) ?? undefined,
-      ...(release.sha256 && release.deltas?.length ? { deltas: release.deltas } : {}),
     })
     activeDownloadId = downloadId
     setUi({ downloading: true, lastManualMessage: undefined })

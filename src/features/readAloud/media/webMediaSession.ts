@@ -73,7 +73,7 @@ export class WebMediaSessionAdapter implements ReadAloudMediaControlAdapter {
       try {
         session.metadata = new MediaMetadata({
           title: metadata.title,
-          artist: metadata.sourceName || '有所闻',
+          artist: metadata.sourceName || '新闻',
           album: `第 ${metadata.segmentIndex + 1} / ${metadata.segmentCount} 段`,
           artwork,
         })

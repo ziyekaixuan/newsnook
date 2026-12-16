@@ -459,7 +459,7 @@ export function StartupSplash({ mode, leaving, onComplete }: Props) {
       className={className}
       role="status"
       aria-live="polite"
-      aria-label="有所闻正在启动"
+      aria-label="新闻正在启动"
       onClick={isStatic ? onComplete : undefined}
       style={{ '--splash-duration': `${FULL_DURATION_MS}ms` } as CSSProperties}
     >
@@ -468,9 +468,9 @@ export function StartupSplash({ mode, leaving, onComplete }: Props) {
 
       <div ref={brandRef} className="startup-splash__brand" aria-hidden>
         <div className="startup-splash__title">
-          有所闻 <span>·</span> 阅读工具
+          新闻 <span>·</span> 阅读工具
         </div>
-        <div className="startup-splash__subtitle">有所闻 有所不闻</div>
+        <div className="startup-splash__subtitle">直连原发媒体</div>
       </div>
     </div>
   )

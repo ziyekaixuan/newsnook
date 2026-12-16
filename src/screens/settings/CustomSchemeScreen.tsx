@@ -184,7 +184,7 @@ export function CustomSchemeScreen({ customScheme, resolved, onChange, onBack }:
               className="mt-3 font-display text-[22px] leading-snug"
               style={{ color: tokens['--tone-paper'] }}
             >
-              有所闻
+              新闻
             </h2>
             <p className="mt-2 text-[13px] leading-[1.85]" style={{ color: tokens['--tone-body-text'] }}>
               灯下翻页，字要立得住，行要走得开。
