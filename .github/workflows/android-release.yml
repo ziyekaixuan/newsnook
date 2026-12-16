@@ -129,7 +129,7 @@ jobs:
             exit 1
           fi
           if [ "$APK_VERSION_CODE" != "$VERSION_CODE" ]; then
-          echo "::error::$APK versionCode ${APK_VERSION_CODE} does not match ${VERSION_CODE}."
+            echo "::error::$APK versionCode ${APK_VERSION_CODE} does not match ${VERSION_CODE}."
             exit 1
           fi
           sha256sum "$APK"
