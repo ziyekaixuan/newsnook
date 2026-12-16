@@ -1,7 +1,7 @@
 {
   "name": "web",
   "private": true,
-  "version": "1.9.5",
+  "version": "1.9.6",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "workspaces": [
@@ -212,7 +212,7 @@
     "android:aab": "npm run android:sync && node scripts/android-build.mjs aab",
     "android:aab:cloud": "npm run android:sync && node scripts/android-build.mjs aab cloud",
     "android:aab:local": "npm run android:sync && node scripts/android-build.mjs aab local",
-    "test:account-auth": "npx tsx scripts/account-auth.test.ts",
+    "test:webdav-sync": "npm run build:contracts && npx tsx scripts/webdav-sync.test.ts",
     "test:secure-secret-hydration": "npx tsx scripts/secure-secret-hydration.test.ts",
     "test:cloud-sync-runtime": "npx tsx scripts/cloud-sync-runtime.test.ts",
     "test:device-identity": "npx tsx scripts/device-identity.test.ts",

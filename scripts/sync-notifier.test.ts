@@ -109,7 +109,7 @@ const expired = mapSyncEventToNotification(
   BACKGROUND,
 )
 assert.equal(expired?.id, SYNC_NOTIFICATION_IDS.failure)
-assert.match(expired!.body, /重新登录/)
+assert.match(expired!.body, /应用密码错误/)
 
 const revoked = mapSyncEventToNotification(
   { type: 'failed', code: 'DEVICE_REVOKED', requestId: null, attempt: 1 },
@@ -138,7 +138,7 @@ assert.equal(mapSyncEventToNotification({ type: 'applied', records: 3 }, BACKGRO
 
 console.log('sync-notifier ids: ok')
 
-// ---------- 通知深链：点开落到「账户与同步」 ----------
+// ---------- 通知深链：点开落到「同步」设置 ----------
 
 const { syncRouteFromAppUrl } = await import('../src/features/sync/nativeNotification')
 

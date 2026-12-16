@@ -15,7 +15,7 @@
 | 站内全文 | 打开条目必须在 App 内可读；「打开原文」只能是次要兜底 |
 | 本地持久化 | 偏好、稍后读、已读、预设、缓存先落本机；云端只是同步域的投影，不是运行时真相 |
 | 双变体 | `cloud`（轻量）与 `local`（含 ML Kit / Bergamot）；包名与签名相同 |
-| 依赖方向 | UI → hooks/features → lib → 原生/HTTP；源 URL/`kind` 只来自 `sources/registry.ts`（含自建源）。账户/同步：`UI → account/sync → 本地适配/contracts → cloud API`；阅读链路直连上游站点 |
+| 依赖方向 | UI → hooks/features → lib → 原生/HTTP；源 URL/`kind` 只来自 `sources/registry.ts`（含自建源）。同步：`UI → account/sync → 本地适配/contracts → 用户网盘 WebDAV 文件`；阅读链路直连上游站点 |
 
 ## 2. 技术栈速览
 
@@ -38,7 +38,7 @@ newsnook/
 │   ├── hooks/                   # useFeeds / usePreferences / usePresets …
 │   ├── sources/                 # registry · categories · presets · preferences
 │   ├── features/                # 领域能力（按边界分包）
-│   │   ├── account/             # 可选登录 / Session / 设备身份
+│   │   ├── account/             # WebDAV 同步配置 / SecureStore / Secret 水合
 │   │   ├── sync/                # SyncEngine · Outbox · 合并与冲突
 │   │   ├── translation/         # TranslationService + Provider 接口
 │   │   ├── proxy/               # 智能分流 / 隧道 / 原生 HTTP
@@ -76,8 +76,8 @@ newsnook/
 | 分类 / 场景预设 | `sources/categories.ts` · `presets.ts` · `hooks/usePresets.ts` |
 | 列表拉取与缓存 | `hooks/useFeeds.ts` · `lib/http.ts` · `lib/storage.ts` |
 | 配置备份与恢复 | `lib/backup.ts` · `components/BackupPanel.tsx`（入口在 `screens/settings/StorageScreen.tsx`）；与云同步并存，本地文件备份不依赖账号 |
-| 账户（登录 / Session / SecureStore） | `features/account/`：`authClient.ts`（Better Auth HTTP + Web Cookie / Android Bearer） · `useAccount.ts` · `secureStore.ts` + `secretStore.ts`（Keystore 与 Secret 水合） · `mobileCallback.ts`（`newsnook://auth/callback`） · `screenModel.ts`（页面状态机） |
-| 云同步（客户端） | `features/sync/`：`projection.ts`（本地态 → 同步实体） · `reconcile.ts`（影子对账 + Outbox） · `SyncEngine.ts`（push/pull/apply/退避） · `merge.ts` · `runtimeAdapter.ts` + `useCloudSync.ts`（接 React） · `notifier.ts`（Toast / 通知分寸） · `firstSync.ts` · `devices.ts` |
+| 同步配置 / SecureStore | `features/account/`：`useWebDavConfig.ts`（WebDAV 配置；应用密码进 SecureStore） · `secureStore.ts` + `secretStore.ts`（Keystore 与 Secret 水合） · `SyncOnboardingPrompt.tsx` |
+| WebDAV 同步（客户端） | `features/sync/`：`projection.ts`（本地态 → 同步实体） · `reconcile.ts`（影子对账 + Outbox） · `SyncEngine.ts`（push/pull/apply/退避） · `webdavTransport.ts`（网盘单 JSON 文件传输，复刻原云端语义） · `merge.ts` · `runtimeAdapter.ts` + `useCloudSync.ts`（接 React） · `notifier.ts`（Toast / 通知分寸） · `firstSync.ts`；测试 `test:webdav-sync` |
 | 云同步（服务端与协议） | `cloud/`（Fastify + PostgreSQL + Better Auth；push 用 `sync_heads ... FOR UPDATE` 行锁串行化） · `packages/contracts/`（zod schema；`./protocol` 子路径供客户端免 zod 引用）；部署见 [`docs/cloud-deploy.md`](./docs/cloud-deploy.md)，规格见 [`docs/superpowers/specs/2026-08-27-account-cloud-sync-design.md`](./docs/superpowers/specs/2026-08-27-account-cloud-sync-design.md) |
 | 阅读位置记忆 | `lib/readingPosition.ts`（`newsnook:reading-pos`；滚动与墨水屏分页共用一张表） |
 | 分享 / 阅读器溢出菜单 | `lib/shareToken.ts`（v2 token 编解码，App 与边缘 worker 共用） · `lib/shareLink.ts`（站内短链 `news.aizeek.com/a/<token>` 组装 + 深链冷启动） · `lib/articleId.ts`（收发两端共用的条目 id 规则） · `lib/shareArticle.ts` · `components/ShareArticleSheet.tsx` · `components/ReaderMoreMenu.tsx` · `components/EinkReaderMenu.tsx` · `functions/lib/shareCard.ts`（爬虫抓 `/a/*` 时的 Open Graph 卡片） |
@@ -199,10 +199,10 @@ npm run test:local-search
 npm run test:recommend
 npm run test:product-tour
 
-# 账户与云同步（客户端）
+# WebDAV 同步（客户端）
 npm run test:sync-projection
 npm run test:sync-engine
-npm run test:account-auth
+npm run test:webdav-sync
 npm run test:secure-secret-hydration
 npm run test:cloud-sync-runtime
 npm run test:account-sync-ui

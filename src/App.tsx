@@ -17,7 +17,7 @@ import { NavDrawerOpenContext } from './lib/navDrawerContext'
 import { TabBar, type TabKey } from './components/TabBar'
 import { SchemeOnboardingPrompt } from './components/SchemeOnboardingPrompt'
 import { SyncOnboardingPrompt } from './features/account/SyncOnboardingPrompt'
-import { useAccount } from './features/account/useAccount'
+import { useWebDavConfig } from './features/account/useWebDavConfig'
 import { syncRouteFromAppUrl } from './features/sync/nativeNotification'
 import { checkWatchedSources } from './features/sourceWatch/runtime'
 import { supportsNativeSourceWatch } from './features/sourceWatch/eligibility'
@@ -178,7 +178,7 @@ const SiteScreen = lazyScreen(() => import('./screens/SiteScreen').then(module =
 const UpdateDialog = lazy(() => import('./features/appUpdate/UpdateDialog').then(module => ({ default: module.UpdateDialog })))
 
 const AboutScreen = lazyScreen(() => import('./screens/settings/AboutScreen').then(module => ({ default: module.AboutScreen })))
-const AccountSyncScreen = lazyScreen(() => import('./screens/settings/AccountSyncScreen').then(module => ({ default: module.AccountSyncScreen })))
+const WebDavSyncScreen = lazyScreen(() => import('./screens/settings/WebDavSyncScreen').then(module => ({ default: module.WebDavSyncScreen })))
 const ChangelogScreen = lazyScreen(() => import('./screens/settings/ChangelogScreen').then(module => ({ default: module.ChangelogScreen })))
 const OpenSourceScreen = lazyScreen(() => import('./screens/settings/OpenSourceScreen').then(module => ({ default: module.OpenSourceScreen })))
 const AppearanceScreen = lazyScreen(() => import('./screens/settings/AppearanceScreen').then(module => ({ default: module.AppearanceScreen })))
@@ -244,7 +244,7 @@ const navigationScreens = [
   CategorySettingsScreen, CustomSourcesScreen, LaterScreen, HistoryScreen,
   LocalSearchScreen, PresetListScreen, CategorySourcesScreen, CategoryEditScreen,
   CustomSchemeScreen, StorageScreen, TranslationScreen, ReadAloudScreen,
-  AiSettingsScreen, ProxyScreen, AccountSyncScreen, AboutScreen,
+  AiSettingsScreen, ProxyScreen, WebDavSyncScreen, AboutScreen,
   ChangelogScreen, OpenSourceScreen, ChannelsScreen, SiteScreen,
 ]
 
@@ -497,10 +497,10 @@ export default function App() {
     setEnabledIds,
   })
   /**
-   * 账户与云同步都是纯附加能力：未登录时 `useCloudSync` 不创建引擎、不发任何请求，
+   * WebDAV 同步是纯附加能力：未配置时 `useCloudSync` 不创建引擎、不发任何请求，
    * 下面所有阅读、解析、缓存逻辑与它们完全解耦。
    */
-  const account = useAccount()
+  const webdav = useWebDavConfig()
   const syncRuntime = useMemo(
     () => ({ prefs, enabledIds, presets: presets.state }),
     [prefs, enabledIds, presets.state],
@@ -511,8 +511,7 @@ export default function App() {
     if (toast) setSyncToast(toast)
   }, [])
   const cloudSync = useCloudSync({
-    account: account.status === 'authenticated' ? account.adapter : null,
-    authenticated: account.status === 'authenticated',
+    config: webdav.config,
     runtime: syncRuntime,
     replacePreferences,
     replaceEnabledIds: setEnabledIds,
@@ -1180,7 +1179,7 @@ export default function App() {
         return
       }
 
-      // 1. 同步通知点开后落到「账户与同步」，不是分享深链
+      // 1. 同步通知点开后落到「同步」设置，不是分享深链
       if (syncRouteFromAppUrl(trimmed)) {
         openAccountSync()
         return
@@ -1268,13 +1267,13 @@ export default function App() {
     tab === 'today' && !prestore.restored,
   )
   /**
-   * 同步介绍只在功能引导之后、首页无遮挡时露一次面，且只对未登录用户。
+   * 同步介绍只在功能引导之后、首页无遮挡时露一次面，且只对未配置 WebDAV 的用户。
    * 它是可选加分项，不参与 driver.js 的引导流程，两个按钮都会记下「看过」。
    */
   const showSyncOnboarding =
     !syncOnboardingSeen &&
     schemeOnboardingSeen &&
-    account.status === 'anonymous' &&
+    webdav.ready && !webdav.config &&
     hasSeenProductTour() &&
     tab === 'today' &&
     !reading &&
@@ -1902,8 +1901,8 @@ export default function App() {
 
     if (settingsRoute.name === 'account-sync') {
       return (
-        <AccountSyncScreen
-          account={account}
+        <WebDavSyncScreen
+          webdav={webdav}
           sync={cloudSync}
           runtime={syncRuntime}
           onBack={() => setSettingsRoute(null)}
@@ -2030,7 +2029,7 @@ export default function App() {
           proxySummary={proxySummary}
           storageSummary={storageSummary}
           accountSummary={syncStatusCaption(cloudSync.status, {
-            authenticated: account.status === 'authenticated',
+            configured: webdav.config !== null,
           })}
           hasUpdate={appUpdate.hasUpdate}
           availableVersion={appUpdate.availableVersion}
@@ -2421,7 +2420,7 @@ export default function App() {
 
       <SyncOnboardingPrompt
         open={showSyncOnboarding}
-        onSignIn={() => {
+        onConfigure={() => {
           dismissSyncOnboarding()
           openAccountSync()
         }}

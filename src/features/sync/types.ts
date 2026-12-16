@@ -81,7 +81,7 @@ export interface LocalSyncState {
   outbox: OutboxEntry[]
   /** 待裁决冲突占住的实体；键与 shadow / 投影同构 */
   conflicted: Record<SyncEntityKey, ConflictMarker>
-  /** 首次登录的数据归属选择是否已经做过 */
+  /** 首次同步的数据归属选择是否已经做过 */
   firstSyncCompleted: boolean
   retryAttempt: number
   nextRetryAt: number | null

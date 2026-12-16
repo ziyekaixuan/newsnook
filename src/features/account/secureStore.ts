@@ -27,6 +27,8 @@ export interface SecureStore {
 export const SECURE_KEYS = {
   session: 'account.session',
   secretPrefix: 'secret.',
+  /** WebDAV 第三方应用密码；服务器地址与账号是非密配置，走普通存储 */
+  webdavPassword: 'webdav.password',
 } as const
 
 export function secureSecretKey(secretKey: string): string {
@@ -55,7 +57,7 @@ function createNativeSecureStore(): SecureStore {
         const result = await SecureStoreNative.get({ key })
         return result?.value ?? null
       } catch (error) {
-        // Keystore 可能因系统升级/生物识别变更而失效：当作没有值，让用户重新登录
+        // Keystore 可能因系统升级/生物识别变更而失效：当作没有值，让用户重新填写
         log.account.warn('secure store read failed', { key, error })
         return null
       }

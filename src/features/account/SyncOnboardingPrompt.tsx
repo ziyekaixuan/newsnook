@@ -7,11 +7,11 @@ import { CloudUpload, X } from 'lucide-react'
  */
 interface Props {
   open: boolean
-  onSignIn: () => void
+  onConfigure: () => void
   onDismiss: () => void
 }
 
-export function SyncOnboardingPrompt({ open, onSignIn, onDismiss }: Props) {
+export function SyncOnboardingPrompt({ open, onConfigure, onDismiss }: Props) {
   if (!open) return null
 
   return (
@@ -25,7 +25,7 @@ export function SyncOnboardingPrompt({ open, onSignIn, onDismiss }: Props) {
           <div className="min-w-0 flex-1">
             <p className="text-[14px] font-medium text-paper">跨设备同步你的新闻</p>
             <p className="mt-1.5 text-[11.5px] leading-relaxed text-paper-faint">
-              登录后可以同步订阅源、分类与排序、应用配置。不登录也能完整使用，正文、缓存与阅读记录始终只留在本机。
+              配置坚果云 WebDAV 后可以同步订阅源、分类与排序、应用配置。不配置也能完整使用，正文、缓存与阅读记录始终只留在本机。
             </p>
           </div>
           <button
@@ -48,10 +48,10 @@ export function SyncOnboardingPrompt({ open, onSignIn, onDismiss }: Props) {
           </button>
           <button
             type="button"
-            onClick={onSignIn}
+            onClick={onConfigure}
             className="rounded-full border border-cinnabar/70 bg-cinnabar/15 px-4 py-1.5 font-mono text-[11px] font-medium text-cinnabar-fg transition-colors hover:bg-cinnabar/25"
           >
-            登录并开启同步
+            配置 WebDAV 同步
           </button>
         </div>
       </div>

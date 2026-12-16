@@ -951,8 +951,8 @@ export const FeedScreen = memo(function FeedScreen({
                   >
                     <BrandLogo
                       resolvedTheme={resolvedTheme}
-                      size={28}
-                      className="w-[28px] shrink-0 transition-transform duration-200 group-hover:scale-105 active:scale-95"
+                      size={32}
+                      className="w-[32px] shrink-0 transition-transform duration-200 group-hover:scale-105 active:scale-95"
                     />
                     {brandTagline ? (
                       <span className="truncate font-display text-[13px] sm:text-[13.5px] font-normal tracking-[0.03em] text-paper-muted group-hover:text-paper transition-colors leading-none pb-[1px]">
@@ -965,8 +965,8 @@ export const FeedScreen = memo(function FeedScreen({
                   <div className="flex min-w-0 items-end gap-1.5 py-1">
                     <BrandLogo
                       resolvedTheme={resolvedTheme}
-                      size={28}
-                      className="w-[28px] shrink-0"
+                      size={32}
+                      className="w-[32px] shrink-0"
                     />
                     {brandTagline ? (
                       <span className="truncate font-display text-[13px] sm:text-[13.5px] font-normal tracking-[0.03em] text-paper-muted leading-none pb-[1px]">

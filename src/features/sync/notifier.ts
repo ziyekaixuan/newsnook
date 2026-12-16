@@ -15,7 +15,7 @@ export type SyncToastTone = 'info' | 'success' | 'warn' | 'error'
 export interface SyncToastModel {
   tone: SyncToastTone
   text: string
-  /** 需要用户去处理时给一个入口，例如打开「账户与同步」 */
+  /** 需要用户去处理时给一个入口，例如打开「同步」设置 */
   action?: 'open-account-sync'
   actionLabel?: string
 }
@@ -32,11 +32,12 @@ const ERROR_TEXT: Record<string, string> = {
   NETWORK_ERROR: '同步暂时连不上，恢复网络后会自动重试',
   RATE_LIMITED: '同步请求过于频繁，稍后自动重试',
   SERVICE_UNAVAILABLE: '同步服务暂时不可用，稍后自动重试',
-  AUTH_REQUIRED: '登录已过期，请重新登录后继续同步',
-  SESSION_EXPIRED: '登录已过期，请重新登录后继续同步',
-  DEVICE_REVOKED: '这台设备的同步已被撤销，本地数据不受影响',
+  AUTH_REQUIRED: '账号或应用密码错误，请检查 WebDAV 配置',
+  SESSION_EXPIRED: '账号或应用密码错误，请检查 WebDAV 配置',
+  DEVICE_REVOKED: '同步已被停用，本地数据不受影响',
   DEVICE_IN_USE: '这台设备已绑定到另一个账户，正在重新登记…',
-  PROTOCOL_UNSUPPORTED: '同步协议版本过旧，请升级到最新版本',
+  SYNC_SCHEMA_UNSUPPORTED: '同步文件格式无法识别，请检查网盘中的同步文件',
+  PAYLOAD_TOO_LARGE: '网盘空间不足，请清理空间后重试',
   VALIDATION_FAILED: '同步请求无效，请稍后重试',
 }
 
@@ -66,11 +67,11 @@ export function toastForSyncEvent(event: SyncEvent): SyncToastModel | null {
     case 'applied':
       // 后台悄悄拉到更新是常态，只有真的改了东西才值得说一声
       return event.records > 0
-        ? { tone: 'info', text: `已同步 ${event.records} 项云端更新` }
+        ? { tone: 'info', text: `已同步 ${event.records} 项更新` }
         : null
 
     case 'first-sync-complete':
-      return { tone: 'success', text: '云端同步已开启' }
+      return { tone: 'success', text: 'WebDAV 同步已开启' }
 
     case 'conflicts':
       return event.conflicts.length
@@ -104,9 +105,9 @@ export function toastForSyncEvent(event: SyncEvent): SyncToastModel | null {
 /** 设置页与「我的」里显示的一行状态说明 */
 export function syncStatusCaption(
   status: SyncStatus,
-  options: { authenticated: boolean; now?: number } = { authenticated: false },
+  options: { configured: boolean; now?: number } = { configured: false },
 ): string {
-  if (!options.authenticated) return '未登录 · 本地阅读不受影响'
+  if (!options.configured) return '未配置 WebDAV · 本地阅读不受影响'
 
   switch (status.phase) {
     case 'syncing':
@@ -114,7 +115,7 @@ export function syncStatusCaption(
     case 'offline':
       return '离线 · 恢复网络后自动同步'
     case 'paused':
-      return '同步已暂停 · 需要重新登录'
+      return '同步已暂停 · 请检查 WebDAV 配置'
     case 'needs-first-sync':
       return '待选择首次同步方式'
     case 'error': {
@@ -129,7 +130,7 @@ export function syncStatusCaption(
   if (status.conflictCount > 0) return `${status.conflictCount} 处冲突待处理`
   if (status.pendingCount > 0) return `${status.pendingCount} 项改动待上传`
   if (status.lastSyncedAt) return `上次同步 ${relativeTime(status.lastSyncedAt, options.now)}`
-  return '已登录 · 等待首次同步'
+  return '已配置 · 等待首次同步'
 }
 
 /** 系统通知的稳定 id：同一类反复发生时覆盖而不是堆叠 */
@@ -145,7 +146,7 @@ export interface SyncNotificationModel {
   id: SyncNotificationId
   title: string
   body: string
-  /** 点开通知时要落到的页面；目前只有「账户与同步」 */
+  /** 点开通知时要落到的页面；目前只有「同步」设置 */
   route: 'account-sync'
 }
 
@@ -168,8 +169,8 @@ export function mapSyncEventToNotification(
     case 'first-sync-complete':
       return {
         id: SYNC_NOTIFICATION_IDS.firstSync,
-        title: '云端同步已开启',
-        body: '订阅、分类与应用配置会在这台设备与云端之间保持一致。',
+        title: 'WebDAV 同步已开启',
+        body: '订阅、分类与应用配置会在这台设备与你的网盘之间保持一致。',
         route: 'account-sync',
       }
 

@@ -27,6 +27,8 @@ export const SYNC_ONBOARDING_KEY = 'sync-onboarding-seen'
 export const SCHEME_ONBOARDING_KEY = 'scheme-onboarding-seen'
 /** 首次同步基线选择前的本机快照，只落 localStorage（见 lib/backup.ts） */
 export const SYNC_SAFETY_SNAPSHOT_KEY = 'sync-safety-snapshot:v1'
+/** WebDAV 同步配置的非密部分（服务器地址 + 账号）；应用密码只进 SecureStore */
+export const WEBDAV_CONFIG_KEY = 'webdav-sync-config:v1'
 
 /**
  * 冷启动只镜像这些键。列表/正文缓存已是 localOnly，其余键延后清理即可。
@@ -47,6 +49,7 @@ const BOOTSTRAP_MIRROR_KEYS = [
   DEVICE_ID_KEY,
   SYNC_ONBOARDING_KEY,
   SCHEME_ONBOARDING_KEY,
+  WEBDAV_CONFIG_KEY,
 ] as const
 
 /** 阅读位置：条目多但每条很小，只落 localStorage，避免每次滚动都写原生 Preferences */
@@ -350,7 +353,20 @@ export function clearSyncSafetySnapshot(): void {
   removeKeys([SYNC_SAFETY_SNAPSHOT_KEY])
 }
 
-/** 同步引导只提示一次；「稍后再说」与「去登录」都算已看过 */
+/** WebDAV 配置（非密部分）；应用密码在 SecureStore，这里永远不存密码 */
+export function loadWebDavConfig(): unknown {
+  return read<unknown>(WEBDAV_CONFIG_KEY, null)
+}
+
+export function saveWebDavConfig(config: unknown): void {
+  write(WEBDAV_CONFIG_KEY, config)
+}
+
+export function clearWebDavConfig(): void {
+  removeKeys([WEBDAV_CONFIG_KEY])
+}
+
+/** 同步引导只提示一次；「稍后再说」与「去配置」都算已看过 */
 export function hasSeenSyncOnboarding(): boolean {
   return read<boolean>(SYNC_ONBOARDING_KEY, false)
 }

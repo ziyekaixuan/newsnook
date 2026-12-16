@@ -127,8 +127,19 @@ public class ProxiedHttpPlugin extends Plugin {
             if (cookies != null && !cookies.isEmpty()) requestBuilder.header("Cookie", cookies);
         }
 
-        if ("POST".equals(method) || "PUT".equals(method) || "PATCH".equals(method)) {
-            String contentType = headersObj != null ? headersObj.getString("Content-Type") : null;
+        // POST/PUT/PATCH 带请求体；PROPFIND 等 WebDAV 方法可带可不带；
+        // MKCOL 等无体方法传 null。未知方法不再静默退化成 GET。
+        boolean methodMayHaveBody =
+            "POST".equals(method) || "PUT".equals(method) || "PATCH".equals(method)
+                || "PROPFIND".equals(method) || "PROPPATCH".equals(method)
+                || "REPORT".equals(method) || "SEARCH".equals(method);
+        if (methodMayHaveBody && (body != null || bodyBase64 != null
+                || "POST".equals(method) || "PUT".equals(method) || "PATCH".equals(method))) {
+            String contentType = null;
+            if (headersObj != null) {
+                contentType = headersObj.getString("Content-Type");
+                if (contentType == null) contentType = headersObj.getString("content-type");
+            }
             MediaType mediaType = omitContentType ? null : (contentType != null ? MediaType.parse(contentType) : FORM);
             RequestBody requestBody;
             if (bodyBase64 != null) {
@@ -142,10 +153,11 @@ public class ProxiedHttpPlugin extends Plugin {
                 requestBody = RequestBody.create(body != null ? body : "", mediaType);
             }
             requestBuilder.method(method, requestBody);
-        } else if ("HEAD".equals(method) || "DELETE".equals(method)) {
-            requestBuilder.method(method, null);
-        } else {
+        } else if ("GET".equals(method)) {
             requestBuilder.get();
+        } else {
+            // HEAD / DELETE / MKCOL / 无体 PROPFIND 等：原样发方法名，不带请求体
+            requestBuilder.method(method, null);
         }
 
         OkHttpClient client = clientBuilder.build();

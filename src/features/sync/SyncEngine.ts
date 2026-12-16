@@ -34,7 +34,7 @@ export type SyncPhase =
   | 'offline'
   | 'paused'
   | 'error'
-  /** 还没决定首次登录时以哪一边为准，日常同步必须先停在这里 */
+  /** 还没决定首次同步时以哪一边为准，日常同步必须先停在这里 */
   | 'needs-first-sync'
 
 export interface SyncStatus {
@@ -169,7 +169,7 @@ export class SyncEngine {
 
     const state = this.adapter.readState()
     /**
-     * 首次登录前不能跑日常同步：新设备的默认配置会把云端已有数据整片覆盖掉。
+     * 首次同步决策前不能跑日常同步：新设备的默认配置会把云端已有数据整片覆盖掉。
      * 必须先由用户（或 UI 的自动判定）走 adoptLocal / adoptCloud / adoptMerge。
      */
     if (!state.firstSyncCompleted) {
@@ -423,7 +423,7 @@ export class SyncEngine {
       this.setPhase('error')
       log.sync.info('device id owned by another account; rotated and retrying')
     } else if (transportError.fatal) {
-      // 需要用户重新登录或处理设备撤销：停掉自动重试，避免无谓地打服务端
+      // 需要用户改配置或升级：停掉自动重试，避免无谓地打服务端
       this.adapter.writeState({ ...state, retryAttempt: 0, nextRetryAt: null })
       this.setPhase('paused')
     } else if (!this.isOnline()) {
@@ -455,7 +455,7 @@ export class SyncEngine {
     return Math.max(BASE_RETRY_MS, Math.round(exponential + jitter))
   }
 
-  /** 重新登录后调用：解除暂停并立刻重试 */
+  /** 改好配置后调用：解除暂停并立刻重试 */
   resume(): Promise<void> {
     if (this.phase === 'paused') this.phase = 'idle'
     const state = this.adapter.readState()

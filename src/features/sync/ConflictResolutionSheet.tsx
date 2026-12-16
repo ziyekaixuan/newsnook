@@ -313,7 +313,7 @@ export function ConflictResolutionSheet({ open, conflicts, onApply, onClose }: P
                 </button>
                 <button type="button" onClick={() => bulk('accept_server')} className={BULK_BUTTON}>
                   <CloudDownload size={13} strokeWidth={1.6} className="mr-1.5 inline align-[-2px]" />
-                  {scope === 'all' ? '全部用云端' : `${CONFLICT_ENTITY_LABEL[scope]}全用云端`}
+                  {scope === 'all' ? '全部用网盘的' : `${CONFLICT_ENTITY_LABEL[scope]}全用网盘的`}
                 </button>
               </div>
 
@@ -416,7 +416,7 @@ function ConflictCard({
           onClick={() => onChoose(conflict.id, 'accept_local')}
         />
         <SideOption
-          heading="用云端的"
+          heading="用网盘的"
           icon={CloudDownload}
           view={sides.server}
           selected={decision === 'accept_server'}

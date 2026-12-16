@@ -1,13 +1,12 @@
 /**
- * 账户与同步的界面表达层：状态文案、Toast 分寸、首次同步三选一、
- * 设备描述、屏幕状态机。全部是纯函数断言，不渲染 React。
+ * 同步的界面表达层：状态文案、Toast 分寸、首次同步三选一、冲突表达。
+ * 全部是纯函数断言，不渲染 React。
  * 运行：npm run test:account-sync-ui
  */
 import assert from 'node:assert/strict'
 
 import type { SyncConflict } from '@newsnook/contracts'
 
-import { accountScreenModel } from '../src/features/account/screenModel'
 import {
   CONFLICT_ENTITY_LABEL,
   conflictReasonText,
@@ -21,7 +20,6 @@ import {
   stageDecision,
   summarizeConflicts,
 } from '../src/features/sync/conflictView'
-import { describeDevice } from '../src/features/sync/devices'
 import { countProjection, decideFirstSync, describeCounts } from '../src/features/sync/firstSync'
 import {
   NOISY_FAILURE_ATTEMPT,
@@ -49,44 +47,44 @@ function status(patch: Partial<SyncStatus>): SyncStatus {
 
 // ---------- 状态文案 ----------
 
-// 未登录是完全正常的稳定态，措辞必须让人放心，不能像出错
-const anonymous = syncStatusCaption(IDLE, { authenticated: false })
-assert.match(anonymous, /未登录/)
+// 未配置是完全正常的稳定态，措辞必须让人放心，不能像出错
+const anonymous = syncStatusCaption(IDLE, { configured: false })
+assert.match(anonymous, /未配置 WebDAV/)
 assert.match(anonymous, /本地阅读不受影响/)
 
 assert.equal(
-  syncStatusCaption(status({ phase: 'syncing' }), { authenticated: true }),
+  syncStatusCaption(status({ phase: 'syncing' }), { configured: true }),
   '正在同步…',
 )
 assert.match(
-  syncStatusCaption(status({ phase: 'offline' }), { authenticated: true }),
+  syncStatusCaption(status({ phase: 'offline' }), { configured: true }),
   /离线/,
 )
 assert.match(
-  syncStatusCaption(status({ phase: 'paused' }), { authenticated: true }),
-  /重新登录/,
+  syncStatusCaption(status({ phase: 'paused' }), { configured: true }),
+  /检查 WebDAV 配置/,
 )
 assert.match(
-  syncStatusCaption(status({ phase: 'needs-first-sync' }), { authenticated: true }),
+  syncStatusCaption(status({ phase: 'needs-first-sync' }), { configured: true }),
   /首次同步/,
 )
 
 // 冲突优先于「待上传」，待上传优先于「上次同步」：先说需要人管的事
 assert.match(
   syncStatusCaption(status({ conflictCount: 2, pendingCount: 5, firstSyncCompleted: true }), {
-    authenticated: true,
+    configured: true,
   }),
   /2 处冲突待处理/,
 )
 assert.match(
-  syncStatusCaption(status({ pendingCount: 5, firstSyncCompleted: true }), { authenticated: true }),
+  syncStatusCaption(status({ pendingCount: 5, firstSyncCompleted: true }), { configured: true }),
   /5 项改动待上传/,
 )
 
 const now = 1_800_000_000_000
 assert.equal(
   syncStatusCaption(status({ lastSyncedAt: now - 3 * 60_000, firstSyncCompleted: true }), {
-    authenticated: true,
+    configured: true,
     now,
   }),
   '上次同步 3 分钟前',
@@ -98,7 +96,7 @@ const errored = syncStatusCaption(
     phase: 'error',
     lastError: { code: 'SERVICE_UNAVAILABLE', message: 'boom', requestId: 'abcdef0123456789' },
   }),
-  { authenticated: true },
+  { configured: true },
 )
 assert.match(errored, /编号 abcdef01/)
 assert.ok(!errored.includes('abcdef0123456789'), '只暴露短编号')
@@ -251,100 +249,6 @@ assert.equal(defaultsOnly.suggestion, 'cloud')
 
 console.log('account-sync first-sync decision: ok')
 
-// ---------- 屏幕状态机 ----------
-
-assert.deepEqual(
-  accountScreenModel({
-    accountStatus: 'restoring',
-    firstSyncCompleted: false,
-    conflictCount: 0,
-    hasSafetySnapshot: false,
-  }),
-  { view: 'restoring', actions: [] },
-)
-
-const anon = accountScreenModel({
-  accountStatus: 'anonymous',
-  firstSyncCompleted: false,
-  conflictCount: 0,
-  hasSafetySnapshot: false,
-})
-assert.equal(anon.view, 'anonymous')
-for (const action of ['sign-in', 'sign-up', 'forgot-password', 'social-sign-in'] as const) {
-  assert.ok(anon.actions.includes(action), `未登录态提供 ${action}`)
-}
-assert.ok(!anon.actions.includes('sync-now'), '未登录不给同步动作')
-
-const firstSync = accountScreenModel({
-  accountStatus: 'authenticated',
-  firstSyncCompleted: false,
-  conflictCount: 0,
-  hasSafetySnapshot: false,
-})
-assert.equal(firstSync.view, 'first-sync')
-assert.deepEqual(firstSync.actions, ['adopt-local', 'adopt-cloud', 'adopt-merge'])
-
-const ready = accountScreenModel({
-  accountStatus: 'authenticated',
-  firstSyncCompleted: true,
-  conflictCount: 0,
-  hasSafetySnapshot: false,
-})
-assert.equal(ready.view, 'ready')
-assert.ok(!ready.actions.includes('resolve-conflicts'), '没有冲突时不显示冲突区')
-assert.ok(!ready.actions.includes('rollback-snapshot'), '没有快照时不显示回滚')
-for (const action of ['sync-now', 'manage-devices', 'link-social', 'sign-out'] as const) {
-  assert.ok(ready.actions.includes(action), `日常态提供 ${action}`)
-}
-
-const busy = accountScreenModel({
-  accountStatus: 'authenticated',
-  firstSyncCompleted: true,
-  conflictCount: 2,
-  hasSafetySnapshot: true,
-})
-assert.ok(busy.actions.includes('resolve-conflicts'))
-assert.ok(busy.actions.includes('rollback-snapshot'))
-
-console.log('account-sync screen model: ok')
-
-// ---------- 设备描述 ----------
-
-assert.equal(
-  describeDevice(
-    {
-      id: 'd1',
-      name: 'Pixel',
-      platform: 'android',
-      appVersion: '1.6.8',
-      lastSeenAt: now - 60_000,
-      createdAt: now - 86_400_000,
-      revokedAt: null,
-      current: true,
-    },
-    now,
-  ),
-  'Android · 刚刚活跃',
-)
-assert.equal(
-  describeDevice(
-    {
-      id: 'd2',
-      name: null,
-      platform: 'web',
-      appVersion: null,
-      lastSeenAt: now - 3 * 3600_000,
-      createdAt: now - 86_400_000,
-      revokedAt: now - 60_000,
-      current: false,
-    },
-    now,
-  ),
-  '网页 · 已撤销',
-)
-
-console.log('account-sync devices: ok')
-
 // ---------- 冲突表达层 ----------
 
 function conflictOf(patch: Partial<SyncConflict>): SyncConflict {
@@ -430,7 +334,7 @@ assert.equal(CONFLICT_ENTITY_LABEL.subscription, '订阅源')
 // 标题：优先用快照里的名字，密钥只露用途、不露值
 assert.equal(conflictTitle(queue[0]!), '少数派')
 assert.equal(conflictTitle(queue[1]!), '播客周刊')
-assert.equal(conflictTitle(queue[3]!), 'OpenAI 翻译密钥')
+assert.equal(conflictTitle(queue[3]!), 'OpenAI 密钥（旧版）')
 assert.equal(conflictTitle(queue[4]!), '明暗主题')
 assert.equal(
   conflictTitle(conflictOf({ entityType: 'setting', entityId: 'unknown-key' })),
@@ -441,14 +345,14 @@ assert.equal(
 // 双边描述：删除 / 保留 / payload 摘要都要能读懂
 const deleteVsUpdate = describeConflictSides(queue[0]!)
 assert.match(deleteVsUpdate.local.action, /已删除/)
-assert.match(deleteVsUpdate.server.action, /云端/)
+assert.match(deleteVsUpdate.server.action, /网盘/)
 assert.match(deleteVsUpdate.server.detail!, /订阅中/)
 assert.match(deleteVsUpdate.server.detail!, /自建源/)
 
 const updateVsDelete = describeConflictSides(queue[1]!)
 assert.match(updateVsDelete.local.detail!, /已停用/)
 assert.match(updateVsDelete.server.action, /已删除/)
-assert.equal(updateVsDelete.server.detail, null, '云端已删除时没有内容摘要')
+assert.equal(updateVsDelete.server.detail, null, '网盘里已删除时没有内容摘要')
 
 const categorySides = describeConflictSides(queue[2]!)
 assert.match(categorySides.local.detail!, /3 个信源/)

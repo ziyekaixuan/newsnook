@@ -2,9 +2,9 @@
  * 把同步引擎接到 React 运行时。
  *
  * 触发策略（无轮询、无 WebSocket）：
- *   登录成功 / 已登录冷启动 · 本地改动 debounce · 回到前台 · 网络恢复 · 手动
+ *   配置完成 / 已配置冷启动 · 本地改动 debounce · 回到前台 · 网络恢复 · 手动
  *
- * 未登录时这个 hook 什么都不做：不创建引擎、不发请求、不影响任何本地阅读路径。
+ * 未配置 WebDAV 时这个 hook 什么都不做：不创建引擎、不发请求、不影响任何本地阅读路径。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -15,15 +15,12 @@ import type { SyncConflict } from '@newsnook/contracts'
 import { log } from '../../lib/logger'
 import type { Preferences } from '../../sources/preferences'
 import type { PresetsState } from '../../sources/presets'
-import type { AccountAdapter } from '../account/types'
-import { readDeviceIdentity } from './deviceIdentity'
 import type { LocalRuntimeState } from './merge'
 import { notifySyncEvent } from './nativeNotification'
 import { projectLocalState } from './projection'
 import { createRuntimeSyncAdapter } from './runtimeAdapter'
-import { readSyncState } from './state'
 import { SyncEngine, type SyncEvent, type SyncReason, type SyncStatus } from './SyncEngine'
-import { createHttpSyncTransport } from './transport'
+import { createWebDavSyncTransport, type WebDavConfig } from './webdavTransport'
 
 /** 本地改动合并窗口：连续调整设置时只在停手后推一次 */
 const LOCAL_CHANGE_DEBOUNCE_MS = 1500
@@ -31,9 +28,8 @@ const LOCAL_CHANGE_DEBOUNCE_MS = 1500
 const APPLY_QUIET_MS = 400
 
 export interface CloudSyncArgs {
-  /** 未登录时传 null；引擎随之销毁 */
-  account: AccountAdapter | null
-  authenticated: boolean
+  /** 未配置 WebDAV 时传 null；引擎随之销毁 */
+  config: WebDavConfig | null
   runtime: LocalRuntimeState
   replacePreferences: (next: Preferences) => void
   replaceEnabledIds: (ids: string[]) => void
@@ -72,8 +68,7 @@ function appVisibility(): 'foreground' | 'background' {
 
 export function useCloudSync(args: CloudSyncArgs): CloudSyncApi {
   const {
-    account,
-    authenticated,
+    config,
     runtime,
     replacePreferences,
     replaceEnabledIds,
@@ -103,20 +98,14 @@ export function useCloudSync(args: CloudSyncArgs): CloudSyncApi {
   )
 
   const engine = useMemo(() => {
-    if (!account || !authenticated) return null
+    if (!config) return null
 
     const adapter = createRuntimeSyncAdapter({
       read: () => runtimeRef.current,
       write: writeRuntime,
     })
 
-    const transport = createHttpSyncTransport({
-      fetchCloud: account.fetchCloud,
-      identity: () => ({
-        deviceId: readSyncState().deviceId,
-        ...readDeviceIdentity(),
-      }),
-    })
+    const transport = createWebDavSyncTransport({ config })
 
     return new SyncEngine({
       adapter,
@@ -131,7 +120,7 @@ export function useCloudSync(args: CloudSyncArgs): CloudSyncApi {
         void notifySyncEvent(event, appVisibility())
       },
     })
-  }, [account, authenticated, writeRuntime])
+  }, [config, writeRuntime])
 
   useEffect(() => {
     if (!engine) {

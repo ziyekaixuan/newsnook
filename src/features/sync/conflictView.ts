@@ -21,7 +21,7 @@ export const CONFLICT_ENTITY_LABEL: Record<SyncEntityType, string> = {
 
 const REASON_TEXT: Record<string, string> = {
   delete_vs_update: '一台设备删除了它，另一台设备同时改了它',
-  update_vs_delete: '这台设备改了它，云端已经把它删掉',
+  update_vs_delete: '这台设备改了它，网盘里已经把它删掉',
   stale_structural_update: '两台设备改了同一处，改动无法自动合并',
   category_stale_mutation: '这个分类在另一台设备上已被改动',
 }
@@ -144,7 +144,7 @@ export function describeConflictSides(conflict: SyncConflict): {
         local.operation === 'delete' ? null : payloadDetail(conflict.entityType, local.payload),
     },
     server: {
-      action: server.deleted ? '在云端已删除' : '保留云端的版本',
+      action: server.deleted ? '在网盘里已删除' : '保留网盘里的版本',
       detail: server.deleted ? null : payloadDetail(conflict.entityType, server.payload),
     },
   }

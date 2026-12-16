@@ -17,7 +17,7 @@ const TONE_CLASS: Record<SyncToastTone, string> = {
   error: 'text-cinnabar-fg',
 }
 
-/** 普通提示自动消失；需要用户处理的（冲突 / 重新登录）留久一点 */
+/** 普通提示自动消失；需要用户处理的（冲突 / 配置错误）留久一点 */
 const AUTO_DISMISS_MS: Record<SyncToastTone, number> = {
   info: 2600,
   success: 3000,
