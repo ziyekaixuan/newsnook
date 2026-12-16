@@ -81,7 +81,7 @@ jobs:
           set -euo pipefail
           apk='android/app/build/outputs/apk/cloud/debug/app-cloud-debug.apk'
           test -s "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep "package: name='com.aizeek.newsnook.debug'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep "package: name='io.github.ziyekaixuan.newsnook.debug'"
           mkdir -p artifacts/android
           cp "$apk" "artifacts/android/NewsNook-browser-cloud-debug-${GITHUB_SHA:0:8}.apk"
           sha256sum artifacts/android/*.apk
@@ -89,7 +89,7 @@ jobs:
             echo '### NewsNook browser debug APK'
             echo ''
             echo "- Commit: \`$GITHUB_SHA\`"
-            echo '- Package: `com.aizeek.newsnook.debug`'
+            echo '- Package: `io.github.ziyekaixuan.newsnook.debug`'
             echo '- Build variant: `cloudDebug`'
             echo '- Artifact: see **Artifacts** under this run'
           } >> "$GITHUB_STEP_SUMMARY"
