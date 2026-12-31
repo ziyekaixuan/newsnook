@@ -143,7 +143,23 @@ function reset(): void {
   assert.equal(await store.get(secureSecretKey(LEGACY_OPENAI_SECRET_KEY)), OPENAI_KEY)
 
   // 冷启动回填：运行时偏好重新拿到明文
-  await hydrateRuntimeSecrets(store)
+  let batches = 0
+  let fields = 0
+  const batchStore = {
+    ...store,
+    get: async () => { throw new Error('unexpected per-key bridge call') },
+    getMany: async (keys: string[]) => {
+      batches++
+      fields = keys.length
+      assert.equal(new Set(keys).size, fields)
+      assert.ok(keys.every(key => key.startsWith('secret.')))
+      return Object.fromEntries(await Promise.all(keys.map(async key => [key, await store.get(key)])))
+    },
+  }
+  await hydrateRuntimeSecrets(batchStore)
+  assert.equal(batches, 1)
+  assert.ok(fields > 1)
+  console.log(`Hydrated ${fields} configured secret fields in one bridge batch`)
   const runtime = withRuntimeSecrets(normalizePreferences(loadPreferences()))
   assert.equal(runtime.translation.ai.providers[0].apiKey, OPENAI_KEY, 'AI 运行时照常拿到密钥')
   assert.equal(runtime.proxy.proxyUrl, PROXY_URL, '代理运行时照常拿到地址')

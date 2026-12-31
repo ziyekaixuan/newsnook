@@ -27,6 +27,7 @@ export type SourceKind =
   | 'wechat'
   | 'uisdc'
   | 'thepaper'
+  | 'wasi'
   | 'infzm'
   | 'zaobao'
   | 'bbc-chinese'

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import React, { act, StrictMode } from 'react'
 import { parseHTML } from 'linkedom'
+import { waitForStage } from '../src/components/inkVideoPlayer/stageMotion'
 
 const { window } = parseHTML('<!doctype html><html><body><div id="root"></div></body></html>')
 Object.assign(globalThis, {
@@ -12,7 +13,11 @@ Object.assign(globalThis, {
   cancelAnimationFrame: clearTimeout,
 })
 Object.assign(window, { innerWidth: 390, innerHeight: 844 })
-window.getComputedStyle = (() => ({ overflow: 'visible', overflowY: 'visible', getPropertyValue: () => '0px' })) as typeof getComputedStyle
+let viewportProbes = 0
+window.getComputedStyle = ((el: Element) => {
+  if ((el as HTMLElement).style?.cssText.includes('--sat')) viewportProbes++
+  return { overflow: 'visible', overflowY: 'visible', getPropertyValue: () => '0px' }
+}) as typeof getComputedStyle
 const createElement = document.createElement.bind(document)
 let loads = 0
 document.createElement = ((name: string, options?: ElementCreationOptions) => {
@@ -84,6 +89,9 @@ function video() { const v = document.querySelector('video'); assert.ok(v); retu
 try {
   await render()
   const original = video()
+  const probesAtRest = viewportProbes
+  await act(async () => { window.dispatchEvent(new window.Event('resize')) })
+  const hiddenProbes = viewportProbes - probesAtRest
   await act(async () => { original.currentTime = 42; await original.play(); original.dispatchEvent(new window.Event('loadedmetadata')); original.dispatchEvent(new window.Event('canplay')); original.playbackRate = 1.5; original.dispatchEvent(new window.Event('ratechange')) })
   const count = loads
   await click('悬浮播放')
@@ -102,12 +110,22 @@ try {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 2750)) })
   assert.equal(floating.dataset.floatingChrome, 'hidden', 'controls fade away while video plays')
   assert.ok(floating.querySelector('[data-mini-progress]'), 'idle playback retains a passive progress track')
+  const inactiveRange = floating.querySelector<HTMLInputElement>('input[type=range]')!
+  const hiddenValue = inactiveRange.value
+  await act(async () => {
+    original.currentTime = 60
+    original.dispatchEvent(new window.Event('timeupdate'))
+  })
+  assert.equal(floating.querySelector<HTMLElement>('[data-mini-progress] > span')!.style.width, '50%', 'mini progress stays live')
+  assert.deepEqual([hiddenProbes, inactiveRange.value], [0, hiddenValue], 'hidden frames skip viewport probes; only the mini progress updates')
+  await act(async () => { original.currentTime = 42; original.dispatchEvent(new window.Event('timeupdate')) })
   await act(async () => {
     const touch = new window.Event('pointerdown', { bubbles: true })
     Object.assign(touch, { pointerId: 111, button: 0, pointerType: 'mouse', clientX: 130, clientY: 220 })
     floating.dispatchEvent(touch)
   })
   assert.equal(floating.dataset.floatingChrome, 'shown', 'a touch reveals the mini-player controls')
+  assert.equal(Number(inactiveRange.value), 42, 'reveal reads the latest playback sample')
   await click('恢复播放页')
   assert.equal(floating.querySelector('.floating-video-tip'), null, 'hiding the window must dismiss its guide')
   await click('悬浮播放')
@@ -138,8 +156,10 @@ try {
   }
   await tap(7)
   assert.equal(compactChrome.className.includes('opacity-100'), !beforeTapVisible, 'a real compact pointer tap toggles controls exactly once')
+  assert.equal(floating.dataset.floatingChrome === 'shown', !beforeTapVisible, 'window actions cannot outlive the playback controls')
   await tap(8)
   assert.equal(compactChrome.className.includes('opacity-100'), beforeTapVisible, 'next tap restores previous control state without a duplicate click toggle')
+  assert.equal(floating.dataset.floatingChrome === 'shown', beforeTapVisible, 'next tap restores both control layers together')
   const drag = floating.querySelector<HTMLElement>('[aria-label="移动悬浮窗口"]')!
   const left = Number.parseFloat(floating.style.left)
   await act(async () => { const event = new window.Event('keydown', { bubbles: true }); Object.assign(event, { key: 'ArrowLeft' }); drag.dispatchEvent(event); await new Promise(resolve => setTimeout(resolve, 5)) })
@@ -294,6 +314,62 @@ try {
   await act(async () => { releaseExit?.(); await new Promise(resolve => setTimeout(resolve, 5)) })
   assert.equal(fullCalls.at(-1), true, 'late old cleanup must not clear the new fullscreen state')
   exitGate = undefined
+  await render(false)
+  for (const event of ['onfinish', 'oncancel'] as const) {
+    const animation = {} as Animation
+    const returned = waitForStage(animation)
+    assert.equal(typeof animation[event], 'function')
+    animation[event]!.call(animation, {} as AnimationPlaybackEvent)
+    await returned
+    assert.equal(animation.onfinish, null)
+    assert.equal(animation.oncancel, null)
+  }
+  const control = React.createRef<import('../src/components/InkVideoPlayer').InkVideoPlayerControlHandle>()
+  await act(async () => {
+    root.render(<StrictMode><FloatingVideoProvider>
+      <InkVideoPlayer src={src} animateFullscreen controlRef={control} mediaPageHost={false} />
+    </FloatingVideoProvider></StrictMode>)
+  })
+  const stableVideo = video()
+  const beforeRotation = loads
+  const transitions: Keyframe[][] = []
+  Object.assign(window, { matchMedia: () => ({ matches: false }) })
+  Object.assign(document.querySelector('[data-video-stage]')!, {
+    getBoundingClientRect: () => ({ left: 0, top: 64, width: 390, height: 220 }),
+  })
+  Object.assign(document.querySelector('[data-video-rotation]')!, {
+    animate(frames: Keyframe[]) {
+      transitions.push(frames)
+      const animation = { cancel() {}, onfinish: null as (() => void) | null }
+      queueMicrotask(() => animation.onfinish?.())
+      return animation
+    },
+  })
+  await act(async () => { await control.current!.enterFullscreen('landscape') })
+  assert.equal(orientationCalls.at(-1), 'landscape', 'system gestures must follow the landscape Activity')
+  assert.equal(document.querySelector('[data-video-rotation]')?.getAttribute('data-video-rotation'), '0')
+  await act(async () => { await control.current!.enterFullscreen('portrait') })
+  assert.equal(orientationCalls.at(-1), 'portrait')
+  await click('退出全屏')
+  assert.equal(orientationCalls.at(-1), 'unlock')
+  assert.equal(transitions.length, 2, 'entry and exit both animate even after changing orientation')
+  assert.doesNotMatch(String(transitions[0][1].transform), /rotate/)
+  await act(async () => { await control.current!.enterFullscreen('portrait') })
+  await click('退出全屏')
+  assert.equal(transitions.length, 4, 'same-axis fullscreen must also animate in both directions')
+  assert.doesNotMatch(String(transitions[2][1].transform), /rotate/)
+  assert.deepEqual(transitions[3], [...transitions[2]].reverse(), 'exit returns to the original video bounds')
+  assert.equal(video(), stableVideo)
+  const { innerWidth, innerHeight } = window
+  Object.assign(window, { innerWidth: 390, innerHeight: 844 })
+  await act(async () => { await control.current!.enterFullscreen('landscape') })
+  Object.assign(window, { innerWidth: 844, innerHeight: 390 })
+  await click('退出全屏')
+  assert.match(String(transitions[5][1].transform), /translate3d\(0px, 0px, 0\)/, 'avoid stale portrait coordinates on landscape exit')
+  assert.equal(orientationCalls.at(-1), 'unlock')
+  Object.assign(window, { innerWidth, innerHeight })
+  assert.equal(video(), stableVideo)
+  assert.equal(loads, beforeRotation, 'changing orientation must never reload the decoder')
   await render(false)
   native = false
   await render(false, '', true)

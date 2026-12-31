@@ -14,6 +14,7 @@ import {
   thePaperPageRequest,
   zhihuEditionDate,
 } from '../../lib/parseFeed'
+import { wasiCursor, wasiPageUrl } from '../../lib/parseFeed/wasi'
 import { parseSourceArticles } from '../../lib/sourceArticles'
 import type { Article } from '../../lib/types'
 import {
@@ -76,15 +77,22 @@ async function fetchCursorWindow(
   let collected = sortArticles(
     requireArticles(headPayload, await parseSourceArticles(source, headPayload, signal)),
   )
-  let cursor = source.kind === 'thepaper' ? thePaperCursor(headPayload) : zhihuEditionDate(headPayload)
+  let cursor: string | undefined = source.kind === 'wasi' ? wasiCursor(headPayload)
+    : source.kind === 'thepaper' ? thePaperCursor(headPayload) : zhihuEditionDate(headPayload)
   if (!cursor) {
+    if (source.kind === 'wasi') return collected.slice(0, desired)
     throw new Error(source.kind === 'thepaper' ? '澎湃未返回有效分页游标' : '知乎日报未返回有效日期游标')
   }
 
   for (let page = 1; page < MAX_CURSOR_PAGES && collected.length < desired; page += 1) {
     let payload: string
     let nextCursor: string | undefined
-    if (source.kind === 'thepaper') {
+    if (source.kind === 'wasi') {
+      const url = wasiPageUrl(source.url, cursor)
+      if (!url) break
+      payload = await fetchSourceText(source, signal, { url })
+      nextCursor = wasiCursor(payload, cursor)
+    } else if (source.kind === 'thepaper') {
       const cursorInfo = parseThePaperCursor(cursor)
       if (!cursorInfo?.hasNext) break
       const requestJson = thePaperPageRequest(source, cursor, page)
@@ -103,10 +111,11 @@ async function fetchCursorWindow(
     }
 
     const parsed = await parseSourceArticles(source, payload, signal)
-    cursor = nextCursor
     if (!parsed.length) break
     const historical = source.kind === 'thepaper' ? placeUndatedPageAfterExisting(collected, parsed) : parsed
     collected = mergeOlderPage(collected, historical).merged
+    if (!nextCursor) break
+    cursor = nextCursor
   }
   return collected.slice(0, desired)
 }

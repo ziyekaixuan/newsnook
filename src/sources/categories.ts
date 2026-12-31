@@ -116,8 +116,8 @@ export const CATEGORIES: NewsCategory[] = [
 
   // 财经商业
   category('biz-market', '市场快讯', '市场', ['cls-telegraph', 'eastmoney-kx', 'wscn-live']),
-  category('biz-finance', '财经资讯', '财经', ['eastmoney-news', 'netease-stock']),
-  category('biz-company', '商业媒体', '商业', ['latepost', 'huxiu', 'tmtpost', 'netease-biz']),
+  category('biz-finance', '财经资讯', '财经', ['eastmoney-news', 'netease-stock', 'wasi-daily']),
+  category('biz-company', '商业媒体', '商业', ['latepost', 'huxiu', 'tmtpost', 'netease-biz', 'wasi-picks']),
   category('biz-startup', '创业创投', '创业', ['kr36', 'techcrunch']),
   category('biz-industry', '产业评论', '产业', ['jazzyear', 'stratechery', 'bloomberg-opinion']),
   category('biz-global', '全球商业', '全球商业', ['ftchinese', 'bbc-business', 'gnews-business']),

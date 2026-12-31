@@ -115,6 +115,7 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
     'sidebarMode',
     'sourceSectionCollapsed',
     'wifiOnlyAutoLoadMedia',
+    'articleImageMode',
     'prestore',
   ]) {
     assert.equal(projection[entityKey('setting', field)], undefined, `${field} 不应进入投影`)
@@ -393,6 +394,7 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
     sidebarMode: true,
     sourceSectionCollapsed: true,
     wifiOnlyAutoLoadMedia: true,
+    articleImageMode: 'never',
     prestore: { enabled: true, perSourceLimit: 20 },
   })
 
@@ -405,6 +407,7 @@ function recordsFromProjection(state: LocalRuntimeState): SyncRecord[] {
   assert.equal(merged.prefs.sidebarMode, true, '侧边栏模式是设备本地设置')
   assert.equal(merged.prefs.sourceSectionCollapsed, true, '信源区折叠态是设备本地设置')
   assert.equal(merged.prefs.wifiOnlyAutoLoadMedia, true)
+  assert.equal(merged.prefs.articleImageMode, 'never', '保留本机文章图片选择')
   assert.equal(merged.prefs.prestore.perSourceLimit, 20)
 }
 

@@ -80,7 +80,11 @@ let setOpen: (open: boolean) => void = () => {}
 const scenePicks: string[] = []
 let cmsMode=false
 let sceneManaged = 0
+let cmsSitesModel: { id: string; name: string }[] = [{ id: 'cms', name: 'CMS' }]
+let withAddCms = false
+let addedCms = 0
 let toggleCount = 0
+let aboutCount = 0
 
 function Harness() {
   const [open, stateSetOpen] = useState(true)
@@ -100,7 +104,7 @@ function Harness() {
         {id:'first',name:'Current scene',active:true,builtin:true},
         {id:'next',name:'Second scene',active:false,builtin:true},
         {id:'long',name:'An unusually long custom scene used to test drawer navigation',active:false},
-      ],cmsActive:cmsMode,activeCmsId:'cms',cmsSites:[{id:'cms',name:'CMS'}],onRenamePreset:()=>{},onSelect:id=>{cmsMode=false;scenePicks.push(id)},onManage:()=>{sceneManaged++}}}
+      ],cmsActive:cmsMode,activeCmsId:'cms',cmsSites:cmsSitesModel,onRenamePreset:()=>{},onSelect:id=>{cmsMode=false;scenePicks.push(id)},onManage:()=>{sceneManaged++},onAddCms:withAddCms?()=>{addedCms++}:undefined}}
       sourceFilter={SOURCE_FILTER}
       sourcesCollapsed={collapsed}
       onToggleSourcesCollapsed={() => {
@@ -121,7 +125,7 @@ function Harness() {
       onNavigateLater={() => {}}
       onNavigateHistory={() => {}}
       onNavigateSettings={() => {}}
-      onNavigateAbout={() => {}}
+      onNavigateAbout={() => { aboutCount += 1 }}
     />
   )
 }
@@ -240,7 +244,7 @@ try {
     ),
   )
   assert.ok(!(mount.textContent ?? '').includes('信源'), '桌面侧栏不显示信源区')
-  assert.ok(!(mount.textContent ?? '').includes('打赏'), '侧栏不应再渲染打赏 chip')
+  assert.ok(!(mount.textContent ?? '').includes('打赏'), '桌面侧栏不再提供打赏入口')
   await act(async () =>
     sideRoot.render(
       React.createElement(DesktopSidebar, {
@@ -275,10 +279,14 @@ try {
   assert.equal(toggleCount, 2)
   assert.ok(drawerText().includes('机器之心'), '再点区头应重新展开')
 
-  // 10. 打赏入口已移除：抽屉底部工具条不应再出现打赏 chip
+  // 10. 底部工具条保留关于入口，移除个人打赏入口。
   await act(async () => setOpen(true))
-  assert.equal(findButton('打赏'), undefined, '抽屉底部工具条不应提供打赏入口')
-  assert.equal(closeCount, 6, '无打赏 chip 时不应多关一次抽屉')
+  assert.ok(!findButton('打赏'), '抽屉底部工具条不提供打赏入口')
+  const aboutButton = document.querySelector<HTMLButtonElement>('button[aria-label="关于新闻"]')!
+  assert.ok(aboutButton)
+  await click(aboutButton)
+  assert.equal(aboutCount, 1)
+  assert.equal(closeCount, 7, '关于入口应同时关闭抽屉')
 
   // Same drawer, no nested sheet. Back pops the chooser, not the underlying navigation.
   await act(async () => setOpen(true))
@@ -288,13 +296,13 @@ try {
   assert.equal(document.querySelectorAll('[role=dialog][aria-modal=true]').length,1)
   assert.ok(document.querySelector('[data-drawer-scenes]'));assert.equal(document.querySelector('.preset-switcher-sheet'),null)
   await click(document.querySelector<HTMLButtonElement>('[data-drawer-scenes] [aria-current=true]')!)
-  assert.deepEqual(scenePicks,[]); assert.equal(closeCount,6)
+  assert.deepEqual(scenePicks,[]); assert.equal(closeCount,7)
   await click(document.querySelectorAll<HTMLButtonElement>('[data-drawer-scenes] .scene-choice')[1]!)
-  assert.deepEqual(scenePicks,['next']); assert.equal(closeCount,7)
+  assert.deepEqual(scenePicks,['next']); assert.equal(closeCount,8)
   await act(async () => setOpen(true));await click(trigger())
   await act(async()=>{assert.equal(dismissTopHardwareBackLayer(),true)})
-  assert.equal(document.querySelector('[data-drawer-scenes]'),null);assert.equal(closeCount,7)
-  await act(async()=>{assert.equal(dismissTopHardwareBackLayer(),true)});assert.equal(closeCount,8)
+  assert.equal(document.querySelector('[data-drawer-scenes]'),null);assert.equal(closeCount,8)
+  await act(async()=>{assert.equal(dismissTopHardwareBackLayer(),true)});assert.equal(closeCount,9)
   await act(async () => setOpen(true));await click(trigger())
   assert.equal(document.querySelector('.scene-tools'),null,'侧边栏模式场景层不再渲染管理与工具区块')
   assert.equal(document.querySelectorAll('.scene-fine').length,0)
@@ -314,6 +322,19 @@ try {
   assert.match(document.querySelector('[data-drawer-scenes] [aria-current=true]')!.textContent!,/CMS/)
   await click(document.querySelector<HTMLButtonElement>('.scene-choice')!);assert.equal(scenePicks[scenePicks.length-1],'first')
   await act(async()=>setOpen(true));await click(trigger());assert.equal(document.querySelectorAll('[data-drawer-scenes] [aria-current=true]').length,1)
+
+  // CMS 空态：盒装区不消失，邀请式空态提供第一个动作；盒头加号同走 onAddCms
+  await act(async()=>setOpen(false))
+  cmsSitesModel=[];withAddCms=true
+  await act(async()=>setOpen(true));await click(trigger())
+  const cmsBox=document.querySelector('[data-drawer-scenes] .scene-box')
+  assert.ok(cmsBox,'CMS 为空时盒装区仍应存在（邀请式空态）')
+  assert.match(cmsBox!.textContent??'',/还没有 CMS 站点/)
+  const addBtn=Array.from(cmsBox!.querySelectorAll<HTMLButtonElement>('button')).find(b=>(b.textContent??'').includes('添加 CMS 站点'))
+  assert.ok(addBtn,'空态应提供第一个动作')
+  await click(addBtn!)
+  assert.equal(addedCms,1)
+
   console.log('sidebar-mode drawer: ok')
 } finally {
   await act(async () => root.unmount())

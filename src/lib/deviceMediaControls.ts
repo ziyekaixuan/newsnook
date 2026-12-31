@@ -12,6 +12,7 @@ interface DeviceMediaControlsPlugin {
   lockOrientation(options: { orientation: VideoScreenOrientation }): Promise<void>
   unlockOrientation(): Promise<void>
   setVideoFullscreen(options: { active: boolean }): Promise<void>
+  setReaderWindow(options: { immersive: boolean; keepAwake: boolean }): Promise<void>
 }
 
 /** portrait / landscape 为锁定方向；sensor 跟随设备横竖屏（覆盖系统自动旋转开关） */
@@ -39,6 +40,14 @@ export async function setVideoFullscreen(active: boolean): Promise<boolean> {
   }
 }
 
+export async function setReaderWindow(immersive: boolean, keepAwake: boolean): Promise<boolean> {
+  if (!nativeAvailable()) return false
+  try {
+    await DeviceMediaControls.setReaderWindow({ immersive, keepAwake })
+    return true
+  } catch { return false }
+}
+
 interface LockableScreenOrientation {
   lock?: (orientation: VideoScreenOrientation) => Promise<void>
   unlock?: () => void
@@ -51,7 +60,7 @@ function webScreenOrientation(): LockableScreenOrientation | null {
 
 /**
  * 优先请求 Android Activity 真正旋转，让系统导航栏、手势区和安全区一起换边。
- * 浏览器实现仅作渐进增强；两条路径都失败时由播放器保留 CSS 旋转兜底。
+ * 浏览器实现仅作渐进增强；仅在网页端保留 CSS 旋转兜底。
  */
 export async function lockVideoScreenOrientation(
   orientation: VideoScreenOrientation,

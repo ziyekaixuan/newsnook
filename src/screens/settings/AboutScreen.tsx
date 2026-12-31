@@ -246,13 +246,13 @@ export function AboutScreen({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-[14px] font-medium text-paper">Github仓库</span>
+                  <span className="text-[14px] font-medium text-paper">GitHub 仓库</span>
                   <span className="inline-flex items-center rounded bg-ink-raised px-1.5 py-0.5 font-mono text-[9px] text-paper-muted">
                     GitHub
                   </span>
                 </div>
                 <p className="mt-0.5 truncate font-mono text-[11px] text-paper-faint">
-                  {ABOUT_CONFIG.repoUrl.replace(/^https?:\/\//, '')}
+                  查看项目源码、版本和公开问题
                 </p>
               </div>
 

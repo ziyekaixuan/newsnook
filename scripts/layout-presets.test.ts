@@ -274,7 +274,7 @@ assert.deepEqual(visibleIds(BUILTIN_LIFE_ID), [
 const expectedPresetSourceCounts = new Map([
   [BUILTIN_DEFAULT_ID, 11],
   [BUILTIN_WORLD_ID, 21],
-  [BUILTIN_BIZ_ID, 17],
+  [BUILTIN_BIZ_ID, 19],
   [BUILTIN_TECH_ID, 23],
   [BUILTIN_AI_ID, 39],
   [BUILTIN_SCIENCE_ID, 13],

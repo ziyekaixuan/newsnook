@@ -11,6 +11,7 @@ import type { NewsSource, SourceKind } from '../sources/registry'
 import type { Article } from './types'
 import { parseGenericFeed, parseXmlFeed } from './parseFeed/generic'
 import { parseNetease } from './parseFeed/netease'
+import { parseWasiReading } from './parseFeed/wasi'
 import { parseZhihuDaily } from './parseFeed/zhihu'
 import { parseAnthropicNews, parseArenaBlog } from './parseFeed/flightSites'
 import {
@@ -77,6 +78,7 @@ const PARSERS: Record<SourceKind, SourceParser> = {
   'google-news': parseXmlFeed,
   netease: parseNetease,
   zhihu: parseZhihuDaily,
+  wasi: parseWasiReading,
   'zhihu-community': rejectWorkspaceOnlySource,
   arena: parseArenaBlog,
   anthropic: parseAnthropicNews,

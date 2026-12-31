@@ -277,6 +277,7 @@ export function sanitizeArticleHtml(html: string): string {
       'data-media-pending',
       'data-source-page',
       'data-related-title',
+      'data-episode-title',
       'data-reader-image-fallbacks',
       // Linux.do / Discourse: source classes are removed, so trusted semantic
       // roles are converted to this app-owned marker before sanitization.
@@ -288,6 +289,7 @@ export function sanitizeArticleHtml(html: string): string {
       'data-linuxdo-username',
       'data-linuxdo-href',
       'data-linuxdo-onebox-kind',
+      'data-linuxdo-onebox-layout',
       'data-linuxdo-poll-name',
       'data-linuxdo-poll-status',
       'data-linuxdo-poll-type',

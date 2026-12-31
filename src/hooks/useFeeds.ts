@@ -1,5 +1,5 @@
 import { catalogCacheVersion, migrateCatalogCache } from '../features/siteCatalog/cache'
-import { siteUrl } from '../features/siteCatalog/context'
+import { siteUrl } from '../features/siteCatalog/siteUrl'
 import type { CatalogPage, CatalogRequest } from '../features/siteCatalog/types'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
@@ -17,7 +17,6 @@ import {
   type SourcePagingState,
 } from '../lib/feedPagination'
 import { fetchAbsoluteText, fetchSourceText } from '../lib/http'
-import { detectNextPageUrl } from '../features/catalogEngine/pagination'
 import { describeNonFeedPayload } from '../lib/feedPayload'
 import { normalizeLegacyVideoArticle } from '../lib/videoArticle'
 import { withCachedBodyPreview } from '../lib/bodyCache'
@@ -33,6 +32,7 @@ import {
   thePaperCursorAdvances,
   thePaperPageRequest,
 } from '../lib/parseFeed/deepChinese'
+import { wasiCursor, wasiPageUrl } from '../lib/parseFeed/wasi'
 import { zhihuEditionDate } from '../lib/parseFeed/zhihu'
 import {
   cachedListMatchesSourceVersion,
@@ -314,6 +314,8 @@ function cacheMetaForItems(
   const meta: CachedPagingMeta = { ...cacheMeta(state) }
   const version = catalogCacheVersion(source)
   if (version) meta.sourceVersion = version
+  // A deeper cursor must not skip articles omitted by the bounded on-disk list.
+  if (source?.kind === 'wasi' && items.length > 160) return version ? { sourceVersion: version } : undefined
   if (source?.kind !== 'zhihu') return Object.keys(meta).length ? meta : undefined
 
   const cachedItems = items.slice(0, 160)
@@ -507,10 +509,14 @@ export function useFeeds(
         // Offset pages shift when new headlines arrive. Rewalk from page 1 and
         // dedupe against retained history so a refresh cannot create gaps.
         if (source.kind === 'web-catalog') {
-          catalogTraversalRef.current.set(id, { urls: new Set([source.url, catalogPage?.url ?? source.url]), signatures: new Set([incoming.map((article) => article.id).sort().join('|')]) })
-          const nextUrl = catalogPage?.pagination.nextUrl ?? detectNextPageUrl(payload, source.url)
+          if (!catalogPage) throw new Error('Missing catalog page metadata')
+          catalogTraversalRef.current.set(id, { urls: new Set([source.url, catalogPage.url]), signatures: new Set([incoming.map((article) => article.id).sort().join('|')]) })
+          const nextUrl = catalogPage.pagination.nextUrl
           updatePaging(id, { phase: nextUrl ? 'ready' : 'exhausted', page: 0, nextUrl })
         } else updatePaging(id, { phase: 'ready', page: 0 })
+      } else if (source.kind === 'wasi') {
+        const cursor = wasiCursor(payload)
+        updatePaging(id, { phase: cursor ? 'ready' : 'exhausted', cursor, page: 0 })
       } else if (source.kind === 'thepaper') {
         // 澎湃的 startTime 是服务端快照游标；刷新必须采用本次首页返回的新游标，
         // 不能沿用旧缓存，否则会从旧快照继续翻页并产生缺口。
@@ -919,7 +925,7 @@ export function useFeeds(
               return
             }
 
-            // upstream-cursor：澎湃使用 startTime 快照游标；知乎日报使用日期游标。
+            // upstream-cursor：不同信源使用各自的快照、文章或日期游标。
             // 旧缓存可能没有游标，先刷新首页建立游标，再在同一次交互继续向后翻。
             if (!state.cursor) {
               const headPayload = await fetchSourceText(source, controller.signal)
@@ -930,22 +936,29 @@ export function useFeeds(
                 controller.signal,
               )
               if (!headArticles.length) {
-                throw new Error(source.kind === 'thepaper' ? '澎湃最新列表为空' : '知乎日报最新一期为空')
+                throw new Error(`${source.label}最新列表为空`)
               }
               applyHeadPage(id, source, headPayload, headArticles)
               state = pagingRef.current[id]
+              if (state.phase === 'exhausted') return
               updatePaging(id, { ...state, phase: 'loading', error: undefined })
             }
 
             const previousCursor = state.cursor
             if (!previousCursor) {
-              throw new Error(source.kind === 'thepaper' ? '澎湃分页游标尚未初始化' : '知乎日报日期游标尚未初始化')
+              throw new Error(`${source.label}分页游标尚未初始化`)
             }
 
             let payload: string
             let nextCursor: string | undefined
             let nextPage = state.page ?? 0
-            if (source.kind === 'thepaper') {
+            if (source.kind === 'wasi') {
+              const url = wasiPageUrl(source.url, previousCursor)
+              if (!url) throw new Error('瓦斯阅读分页游标无效，请刷新列表')
+              payload = await fetchSourceText(source, controller.signal, { url })
+              nextCursor = wasiCursor(payload, previousCursor)
+              nextPage += 1
+            } else if (source.kind === 'thepaper') {
               const requestJson = thePaperPageRequest(source, previousCursor, nextPage + 1)
               if (!requestJson) {
                 updatePaging(id, { ...state, phase: 'exhausted' })
@@ -979,7 +992,8 @@ export function useFeeds(
               })
             } else {
               updatePaging(id, {
-                phase: parsed.length ? 'ready' : 'exhausted',
+                phase: parsed.length && nextCursor ? 'ready' : 'exhausted',
+                page: nextPage,
                 cursor: nextCursor,
               })
             }

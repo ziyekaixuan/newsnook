@@ -6,6 +6,10 @@ import android.animation.ValueAnimator;
 import android.widget.ImageView;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.DownloadManager;
+import android.os.Environment;
+import android.webkit.MimeTypeMap;
+import android.webkit.URLUtil;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -23,6 +27,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +36,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.os.PersistableBundle;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.PixelCopy;
@@ -192,6 +198,8 @@ public class BrowserHostPlugin extends Plugin {
         boolean recreateAfterSiteClear;
         int progress;
         int scriptVersion = -1;
+        boolean linkPointerDown;
+        long linkGesture;
         float lastTouchX;
         float lastTouchY;
         Tab(String url, int id) {
@@ -683,6 +691,86 @@ public class BrowserHostPlugin extends Plugin {
         if (closing || current != tab) return;
         notifyListeners("findResult", new JSObject().put("tabId", tab.id)
             .put("activeMatch", tab.findMatch).put("count", tab.findCount).put("done", done));
+    }
+
+    @PluginMethod public void copyPageAddress(PluginCall call) {
+        String url = call.getString("url");
+        if (!isHttpUrl(url) || httpHost(url) == null) {
+            call.reject("请输入有效的 HTTP 或 HTTPS 网址");
+            return;
+        }
+        onUi(call, () -> {
+            if (!writeClipboard(url, call.getBoolean("sensitive", false) || temporaryProfileName != null)) {
+                call.reject("复制失败，请重试");
+                return;
+            }
+            JSObject result = new JSObject();
+            result.put("systemFeedback", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU);
+            call.resolve(result);
+        });
+    }
+
+    @PluginMethod public void downloadMedia(PluginCall call) {
+        String url = call.getString("url");
+        if (!isHttpUrl(url) || httpHost(url) == null) {
+            call.reject("仅支持下载 HTTP/HTTPS 视频直链");
+            return;
+        }
+        String rawTitle = call.getString("title", "");
+        JSObject headers = call.getObject("headers");
+        onUi(call, () -> {
+            Context context = getContext();
+            DownloadManager manager = context == null ? null
+                : (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null) {
+                call.reject("当前设备不支持系统下载");
+                return;
+            }
+            String guessed = URLUtil.guessFileName(url, null, "video/mp4");
+            String safeBase = rawTitle == null ? "" : rawTitle.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", " ").trim();
+            if (safeBase.length() > 64) safeBase = safeBase.substring(0, 64).trim();
+            String ext = "mp4";
+            int dot = guessed.lastIndexOf('.');
+            if (dot >= 0 && dot < guessed.length() - 1) {
+                String candidate = guessed.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+                if (candidate.matches("[a-z0-9]{2,5}")) ext = candidate;
+            }
+            String fileName = safeBase.isEmpty() ? guessed
+                : (safeBase.toLowerCase(java.util.Locale.ROOT).endsWith("." + ext) ? safeBase : safeBase + "." + ext);
+            String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (mime == null || !mime.startsWith("video/")) mime = "video/mp4";
+            try {
+                DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+                request.setTitle(fileName);
+                request.setMimeType(mime);
+                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                try {
+                    request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+                } catch (SecurityException storageError) {
+                    request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName);
+                }
+                if (headers != null) {
+                    java.util.Set<String> allowed = new java.util.HashSet<>(
+                        java.util.Arrays.asList("referer", "origin", "user-agent", "accept", "accept-language", "cookie")
+                    );
+                    java.util.Iterator<String> keys = headers.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        if (key == null || !allowed.contains(key.toLowerCase(java.util.Locale.ROOT))) continue;
+                        String value = headers.getString(key, "");
+                        if (value == null || value.trim().isEmpty()) continue;
+                        request.addRequestHeader(key, value.trim());
+                    }
+                }
+                long downloadId = manager.enqueue(request);
+                JSObject result = new JSObject();
+                result.put("downloadId", downloadId);
+                result.put("fileName", fileName);
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("启动下载失败，请稍后重试");
+            }
+        });
     }
 
     @PluginMethod public void clearSiteData(PluginCall call) {
@@ -1200,7 +1288,13 @@ public class BrowserHostPlugin extends Plugin {
                 if (includePreviews) entry.put("preview",tab.preview == null ? JSONObject.NULL : tab.preview);
                 list.put(entry);
             }
-            JSObject result=new JSObject();result.put("tabs",list);call.resolve(result);
+            JSObject result = new JSObject();
+            result.put("tabs", list);
+            // Both values describe the same UI-thread turn, even during a tab switch.
+            if (Boolean.TRUE.equals(call.getBoolean("includeState", false))) {
+                result.put("state", tabState(current));
+            }
+            call.resolve(result);
         });
     }
 
@@ -1227,14 +1321,17 @@ public class BrowserHostPlugin extends Plugin {
     }
 
     private String agentScriptSource() throws java.io.IOException {
-        if (agentScriptAsset != null) return agentScriptAsset;
-        try (java.io.InputStream input = getContext().getAssets().open("browser-agent.js");
+        if (agentScriptAsset == null) agentScriptAsset = readBrowserAsset("browser-agent.js");
+        return agentScriptAsset;
+    }
+
+    private String readBrowserAsset(String name) throws java.io.IOException {
+        try (java.io.InputStream input = getContext().getAssets().open(name);
              java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
             byte[] chunk = new byte[4096];
             int count;
             while ((count = input.read(chunk)) != -1) out.write(chunk, 0, count);
-            agentScriptAsset = out.toString(java.nio.charset.StandardCharsets.UTF_8.name());
-            return agentScriptAsset;
+            return out.toString(java.nio.charset.StandardCharsets.UTF_8.name());
         }
     }
 
@@ -1924,6 +2021,26 @@ public class BrowserHostPlugin extends Plugin {
 
     private WebView createBrowserWebView(Tab tab) {
         WebView webView = new WebView(getActivity()) {
+            private android.view.ActionMode.Callback withLinkActions(android.view.ActionMode.Callback callback) {
+                if (callback == null || callback instanceof BrowserLinkSelection || current != tab || !isLive(tab, this)) return callback;
+                WebView.HitTestResult hit = getHitTestResult();
+                if (hit == null || hit.getType() != WebView.HitTestResult.SRC_ANCHOR_TYPE || !isHttpUrl(hit.getExtra())
+                        || tab.agent == null) return callback;
+                String target = hit.getExtra();
+                String document = tab.agent.documentId();
+                return new BrowserLinkSelection(callback, () -> ++tab.linkGesture, () -> {
+                    if (current == tab && isLive(tab, this) && tab.agent != null && document.equals(tab.agent.documentId())) {
+                        pauseAgentForHuman("link_context");
+                        showLinkActionSurface(tab, this, target, false);
+                    }
+                });
+            }
+            @Override public android.view.ActionMode startActionMode(android.view.ActionMode.Callback callback) {
+                return super.startActionMode(withLinkActions(callback));
+            }
+            @Override public android.view.ActionMode startActionMode(android.view.ActionMode.Callback callback, int type) {
+                return super.startActionMode(withLinkActions(callback), type);
+            }
             @Override public boolean dispatchKeyEvent(KeyEvent event) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && (tab.agentInput == null || !tab.agentInput.isDispatching())
                         && agentOwner.tabId() == tab.id) pauseAgentForHuman("user_key");
@@ -1932,11 +2049,19 @@ public class BrowserHostPlugin extends Plugin {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN
                         && (tab.agentInput == null || !tab.agentInput.isDispatching())) {
+                    tab.linkPointerDown = true;
+                    ++tab.linkGesture;
                     tab.lastTouchX = event.getX();
                     tab.lastTouchY = event.getY();
                     if (tab.agent != null) tab.agent.invalidateVisual();
                     if (agentOwner.tabId() == tab.id) pauseAgentForHuman("user_touch");
                 }
+                if (event.getActionMasked() == MotionEvent.ACTION_CANCEL || event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN ||
+                    (event.getActionMasked() == MotionEvent.ACTION_MOVE &&
+                    Math.hypot(event.getX()-tab.lastTouchX, event.getY()-tab.lastTouchY) >
+                        android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop())) ++tab.linkGesture;
+                if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                    tab.linkPointerDown = false;
                 return super.dispatchTouchEvent(event);
             }
             @Override public android.view.inputmethod.InputConnection onCreateInputConnection(EditorInfo info) {
@@ -2008,6 +2133,7 @@ public class BrowserHostPlugin extends Plugin {
         view.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView web, String address, Bitmap icon) {
                 if (!isLive(tab, web) || deferForSiteClear(tab, address)) return;
+                if (current == tab && linkContextPopup != null) dismissLinkActionSurface(null, false);
                 if (tab.agent != null) {
                     String previousDocument = tab.agent.documentId();
                     agentDialogs.cancelDocument(tab.id, previousDocument, true);
@@ -2161,7 +2287,13 @@ public class BrowserHostPlugin extends Plugin {
                 if (current == tab && significant && tab.progress != before) {
                     if (tab.loading && progress != null)
                         progress.setText(tab.progress < 100 ? "正在加载 · " + tab.progress + "%" : "");
-                    sendNavigation(tab.url, "state");
+                    if (tab.agent != null && !tab.agent.documentId().isEmpty()) {
+                        notifyListeners("loadProgress", new JSObject().put("tabId", tab.id)
+                            .put("documentId", tab.agent.documentId()).put("progress", tab.progress));
+                    } else {
+                        // A WebView without a document identity still needs trustworthy state.
+                        sendNavigation(tab.url, "state");
+                    }
                 }
             }
             @Override public void onReceivedTitle(WebView web, String title) {
@@ -2218,8 +2350,11 @@ public class BrowserHostPlugin extends Plugin {
         if (!isLive(source, view) || current != source) return false;
         WebView.HitTestResult hit = view.getHitTestResult();
         int type = hit == null ? WebView.HitTestResult.UNKNOWN_TYPE : hit.getType();
-        if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE
-                && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+        if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE && isHttpUrl(hit.getExtra())) {
+            scheduleLinkTextFallback(source, view, hit.getExtra());
+            return false; // Native selection, if this WebView supports it, takes precedence.
+        }
+        if (type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                 && type != WebView.HitTestResult.IMAGE_TYPE) return false;
         String target = hit.getExtra();
         if (!isHttpUrl(target)) return false;
@@ -2228,7 +2363,39 @@ public class BrowserHostPlugin extends Plugin {
         return true;
     }
 
+    private void scheduleLinkTextFallback(Tab source, WebView view, String href) {
+        final long gesture = ++source.linkGesture;
+        final String document = source.agent == null ? null : source.agent.documentId();
+        final double x = source.linkPointerDown ? source.lastTouchX / (double) view.getWidth() : -1, y = source.lastTouchY / (double) view.getHeight();
+        java.util.function.BooleanSupplier currentTarget = () -> current == source && isLive(source, view)
+            && gesture == source.linkGesture && document != null && source.agent != null && document.equals(source.agent.documentId());
+        view.postDelayed(() -> {
+            if (!currentTarget.getAsBoolean()) return;
+            if (!(x >= 0 && x < 1 && y >= 0 && y < 1) || !view.getSettings().getJavaScriptEnabled()) {
+                showLinkActionSurface(source, view, href, false); return;
+            }
+            try {
+                String script = readBrowserAsset("browser-link-selection.js") + "(" + x + "," + y + "," + JSONObject.quote(href) + ")";
+                view.evaluateJavascript(script, result -> {
+                    if (!currentTarget.getAsBoolean()) return;
+                    Object value = null;
+                    try { value = new org.json.JSONTokener(result).nextValue(); } catch (Exception ignored) {}
+                    String label = value instanceof String && ((String)value).length() <= 16384 && !((String)value).isEmpty()
+                        ? (String)value : null;
+                    showLinkActionSurface(source, view, href, false, label);
+                });
+            } catch (Exception ignored) {
+                if (currentTarget.getAsBoolean()) showLinkActionSurface(source, view, href, false);
+            }
+        }, 150);
+    }
+
     private void showLinkActionSurface(Tab source, WebView view, String target, boolean isImage) {
+        showLinkActionSurface(source, view, target, isImage, null);
+    }
+
+    private void showLinkActionSurface(Tab source, WebView view, String target, boolean isImage, String label) {
+        final String selectedDocument = source.agent == null ? null : source.agent.documentId();
         dismissLinkActionSurface(null, false);
         try { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) {}
 
@@ -2316,6 +2483,31 @@ public class BrowserHostPlugin extends Plugin {
         dividerParams.setMargins(dp(6), 0, dp(6), dp(4));
         card.addView(divider, dividerParams);
 
+        // WebView can highlight an anchor range without ever offering Android's selection toolbar.
+        // A native selectable label lets the reader refine the selection without copying the URL.
+        if (label != null) {
+            TextView caption = text("链接文字", 12, paper);
+            caption.setPadding(dp(10), dp(4), dp(10), 0);
+            TextView excerpt = text(label, 15, paper);
+            excerpt.setId(View.generateViewId());
+            caption.setLabelFor(excerpt.getId());
+            caption.setTag("link-selection-label");
+            card.addView(caption, new LinearLayout.LayoutParams(-1, -2));
+            excerpt.setTag("link-selectable-text");
+            excerpt.setTextIsSelectable(true);
+            excerpt.setMaxLines(4);
+            excerpt.setVerticalScrollBarEnabled(true);
+            excerpt.setPadding(dp(10), dp(6), dp(10), dp(6));
+            card.addView(excerpt, new LinearLayout.LayoutParams(-1, -2));
+            card.addView(createLinkActionRow("复制文字", "link-copy-text", LinkActionIconType.COPY, true, () -> {
+                if (current == source && isLive(source, view) && source.agent != null && source.agent.documentId().equals(selectedDocument)) {
+                    int a = excerpt.getSelectionStart(), b = excerpt.getSelectionEnd();
+                    String chosen = a >= 0 && b >= 0 && a != b ? label.substring(Math.min(a,b),Math.max(a,b)) : label;
+                    copyToClipboard(chosen, "文字已复制");
+                }
+                dismissLinkActionSurface(null, true);
+            }), new LinearLayout.LayoutParams(-1, dp(44)));
+        }
         // Action Rows (compact, elegant, with icons matching ContextActionMenu)
         card.addView(createLinkActionRow(isImage ? "新标签页查看图片" : "新标签页打开", "link-open-foreground",
             LinkActionIconType.EXTERNAL_LINK, true, () -> {
@@ -2519,16 +2711,28 @@ public class BrowserHostPlugin extends Plugin {
         };
     }
 
-    private void copyToClipboard(String target, String successMessage) {
-        if (getActivity() == null) return;
+    private boolean writeClipboard(String target, boolean sensitive) {
+        if (getActivity() == null) return false;
         try {
             ClipboardManager clipboard = (ClipboardManager) getActivity().getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) {
-                ClipData clip = ClipData.newPlainText("URL", target);
-                clipboard.setPrimaryClip(clip);
-                Toast.makeText(getActivity(), successMessage, Toast.LENGTH_SHORT).show();
+            if (clipboard == null) return false;
+            ClipData clip = ClipData.newPlainText("URL", target);
+            if (sensitive) {
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
             }
-        } catch (Throwable ignored) {}
+            clipboard.setPrimaryClip(clip);
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void copyToClipboard(String target, String successMessage) {
+        if (writeClipboard(target, temporaryProfileName != null) && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Toast.makeText(getActivity(), successMessage, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void shareLink(String target, String chooserTitle) {
@@ -2954,6 +3158,7 @@ public class BrowserHostPlugin extends Plugin {
 
     private void selectTab(Tab tab) {
         if (!tabs.contains(tab) || pageFrame == null || closing) return;
+        if (current != tab && linkContextPopup != null) dismissLinkActionSurface(null, false);
         if (current != tab && !agentTabTransition) pauseAgentForHuman("tab_switch");
         if (current != tab && fullscreenTab != null) exitFullscreen();
         if (current != null) {

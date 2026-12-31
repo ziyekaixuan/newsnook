@@ -13,7 +13,8 @@ import { shouldUseOriginPlayerSurface } from '../features/mediaSniffer/originPla
 import { discoverMediaDescriptor, mediaDescriptorHtml } from '../features/mediaSniffer/service'
 import { firstImageIn } from './articlePreview'
 import { appendRelatedCatalogHtml, extractRelatedCatalog } from '../features/catalogEngine/related'
-import { extractWebCatalogDetailMeta } from '../features/catalogEngine/detailMeta'
+import { catalogDetailCardHtml, extractWebCatalogDetailMeta } from '../features/catalogEngine/detailMeta'
+import { catalogEpisodesHtml, extractDetailEpisodes } from '../features/catalogEngine/episodes'
 import { normalizeCatalogTitle } from '../features/catalogEngine/normalize'
 import { catalogRequestOptions } from '../features/siteCatalog/requestIdentity'
 import { nnyyListingUrlForDetail } from '../features/frameworkDetect/adapters/nnyy'
@@ -29,6 +30,7 @@ import { decodeGoogleNewsUrl, isGoogleNewsArticleUrl } from './googleNewsDecode'
 import { sanitizeArticleHtml } from './sanitize'
 import type { Article } from './types'
 import { hasBrokenTextEncoding } from './textEncoding'
+import { isPublisherPreviewSource } from './feedBodyEvidence'
 import {
   CRAWLER_FALLBACK_UAS,
   buildBlockedPublisherFallback,
@@ -65,7 +67,13 @@ import {
   withVideoDiscoveryFailed,
 } from './resolveBody/video'
 
-export type { BodySource, MediaResolvedHandler, ResolvedBody } from './resolveBody/shared'
+export type {
+  BodySource,
+  CatalogDetailPayload,
+  MediaResolvedHandler,
+  PublisherPreviewSource,
+  ResolvedBody,
+} from './resolveBody/shared'
 export {
   CRAWLER_FALLBACK_UAS,
   buildBlockedPublisherFallbackForTest,
@@ -122,7 +130,8 @@ async function withRelatedFromPage(
   const source = findSource(article.sourceId, extraSources)
   if (!source || source.kind !== 'web-catalog') return resolved
 
-  const meta = extractWebCatalogDetailMeta(pageHtml)
+  const meta = extractWebCatalogDetailMeta(pageHtml, pageUrl)
+  const episodes = extractDetailEpisodes(pageHtml, pageUrl)
   let items = extractRelatedCatalog(pageHtml, pageUrl, {
     excludeUrls: relatedExcludeUrls(source),
   })
@@ -143,28 +152,62 @@ async function withRelatedFromPage(
     }
   }
 
+  let resolvedMeta = meta
   let contentHtml = resolved.contentHtml
   if (resolved.bodySource === 'video') {
-    const synopsis =
+    const fallbackSynopsis =
       meta.synopsis ||
       normalizeCatalogTitle(cleanSummaryText(article.summary, meta.title || article.title))
-    if (synopsis && synopsis.length >= 12) {
-      const clipped = synopsis.length > 220 ? `${synopsis.slice(0, 217)}…` : synopsis
-      contentHtml = contentHtml.replace(
-        /<p>[\s\S]*?<\/p>\s*$/i,
-        `<p>${escapeHtml(clipped)}</p>`,
-      )
+    resolvedMeta = {
+      ...meta,
+      synopsis: fallbackSynopsis && fallbackSynopsis.length >= 12 ? fallbackSynopsis : meta.synopsis,
     }
+    const richCard = catalogDetailCardHtml(resolvedMeta)
+    if (richCard) {
+      // Replace the bare trailing fallback paragraph with the structured detail card.
+      if (/<p>[\s\S]*?<\/p>\s*$/i.test(contentHtml)) {
+        contentHtml = contentHtml.replace(/<p>[\s\S]*?<\/p>\s*$/i, richCard)
+      } else {
+        contentHtml = `${contentHtml}${richCard}`
+      }
+    }
+    if (episodes.length) {
+      contentHtml = `${contentHtml}${catalogEpisodesHtml(episodes)}`
+    }
+  } else if (episodes.length) {
+    const richCard = catalogDetailCardHtml(resolvedMeta)
+    contentHtml = `${richCard}${contentHtml}${catalogEpisodesHtml(episodes)}`
   }
 
   if (items.length) {
     contentHtml = appendRelatedCatalogHtml(contentHtml, items)
   }
 
+  const hasCinemaDetail = Boolean(
+    episodes.length > 0 ||
+    items.length > 0 ||
+    resolvedMeta.rating ||
+    resolvedMeta.director ||
+    resolvedMeta.actors ||
+    resolvedMeta.status ||
+    (resolved.bodySource === 'video' && (resolvedMeta.synopsis || resolvedMeta.year || resolvedMeta.area)),
+  )
+
   return {
     ...resolved,
-    title: meta.title || resolved.title,
+    title: resolvedMeta.title || resolved.title,
+    image: resolved.image || resolvedMeta.poster,
     contentHtml: sanitizeArticleHtml(contentHtml),
+    ...(hasCinemaDetail
+      ? {
+          catalogDetail: {
+            meta: resolvedMeta,
+            episodes,
+            related: items,
+            pageUrl,
+          },
+        }
+      : {}),
   }
 }
 
@@ -192,6 +235,11 @@ export async function resolveArticleBody(
   signal?: AbortSignal,
   extraSources?: NewsSource[],
   onMediaResolved?: MediaResolvedHandler,
+  { directPublisherOnly = false, runtimeMedia = true }: {
+    directPublisherOnly?: boolean
+    /** Offline preparation and text-only reading must not start a hidden publisher WebView. */
+    runtimeMedia?: boolean
+  } = {},
 ): Promise<ResolvedBody> {
   // The list cache keeps a lightweight completeness signal, not full HTML.
   // Rehydrate only complete/legacy generic feeds when their body is absent.
@@ -219,7 +267,7 @@ export async function resolveArticleBody(
       const mediaOptions = {
         pageUrl: article.originUrl,
         html: availableFeedHtml,
-        runtime: true,
+        runtime: runtimeMedia,
         timeoutMs: 6000,
         signal,
       } as const
@@ -354,7 +402,7 @@ export async function resolveArticleBody(
             {
               pageUrl: article.originUrl,
               html: pageHtml,
-              runtime: true,
+              runtime: runtimeMedia,
               // 视频页需要完整加载播放器并触发媒体请求；预告片后才出正片时 9s 不够
               timeoutMs: 12000,
               signal,
@@ -379,7 +427,7 @@ export async function resolveArticleBody(
     const descriptor = await discoverMediaDescriptor({
       pageUrl: article.originUrl,
       html: pageHtml,
-      runtime: true,
+      runtime: runtimeMedia,
       timeoutMs: 12000,
       signal,
     }).catch(() => null)
@@ -505,7 +553,7 @@ export async function resolveArticleBody(
         ? { contentHtml: `<p>${escapeHtml(article.summary || article.title)}</p>`, bodySource: 'video', resolvedOriginUrl: pageUrl }
         : { ...buildVideoBody(videoArticle), resolvedOriginUrl: pageUrl }
       const result = await withRelatedFromPage(base, pageHtml, pageUrl, videoArticle, extraSources, signal)
-      if (!ownedSurface) scheduleMediaDiscovery({ pageUrl, html: pageHtml, runtime: true, signal }, result, article.title, article.image, onMediaResolved)
+      if (!ownedSurface) scheduleMediaDiscovery({ pageUrl, html: pageHtml, runtime: runtimeMedia, signal }, result, article.title, article.image, onMediaResolved)
       return result
     }
     let extracted = await extractWithReadability(pageHtml, pageUrl)
@@ -514,13 +562,19 @@ export async function resolveArticleBody(
     if (hasBrokenTextEncoding(extracted.contentHtml)) {
       throw new Error('正文字符集解析失败')
     }
+    // A short public preview is a successful extraction, not a reason to
+    // retry with other user agents or sniff unrelated media on the page.
+    if (isPublisherPreviewSource(extracted.bodySource)) {
+      return withRelatedFromPage({ ...extracted, resolvedOriginUrl }, pageHtml, pageUrl, article, extraSources, signal)
+    }
     if (!/<video\b/i.test(extracted.contentHtml)) {
-      const mayContainMedia = isLikelyVideoPageUrl(pageUrl) || /<(?:video|source|iframe)\b|VideoObject|\.m3u8(?:[?"'])|\.mpd(?:[?"'])|\.mp4(?:[?"'])/i.test(pageHtml)
+      // A responsive picture also contains <source>; it is not evidence of a player.
+      const mayContainMedia = isLikelyVideoPageUrl(pageUrl) || /<(?:video|iframe)\b|VideoObject|\.m3u8(?:[?"'])|\.mpd(?:[?"'])|\.mp4(?:[?"'])/i.test(pageHtml)
       if (mayContainMedia) {
         const options = {
           pageUrl,
           html: pageHtml,
-          runtime: true,
+          runtime: runtimeMedia,
           timeoutMs: 4500,
           signal,
         } as const
@@ -565,6 +619,10 @@ export async function resolveArticleBody(
     }
     return resolved
   }
+
+  // Recheck a known public preview once using the publisher's normal URL.
+  // An error must not trigger alternative user agents, mirrors or retries.
+  if (directPublisherOnly) return tryExtract(originUrl)
 
   for (const pageUrl of candidates) {
     if (!pageUrl || tried.has(pageUrl)) continue

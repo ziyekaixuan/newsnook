@@ -1,9 +1,11 @@
 /** Hierarchical bookmark catalog. V1 flat bookmarks remain readable; a single V2 snapshot
  * becomes authoritative after the first folder/manager edit. Normal and private never share keys.
  */
+import { BOOKMARK_LIMIT, BULK_BOOKMARK_TEXT_LIMIT, parseBookmarkAddress, splitBookmarkInput } from './browserBookmarkInput'
 import { normalizeBrowserVisits, type BrowserVisit } from './browserHistory'
 import { BROWSER_KEYS, readBrowserList, writeBrowserPreference } from './browserPreferences'
 import type { BookmarkScope } from './browserBookmarks'
+import type { BookmarkTitleResult } from './browserBookmarkTitles'
 
 export interface BrowserBookmark extends BrowserVisit { folderId: string | null }
 export interface BrowserBookmarkFolder { id: string; name: string; parentId: string | null; createdAt: number }
@@ -167,6 +169,54 @@ export function editBookmark(library: BrowserBookmarkLibrary, oldUrl: string, ti
     bookmark.url === oldUrl ? {...normalized,folderId:target} : bookmark)}
 }
 
+export type BulkBookmarkStatus = 'ready' | 'existing' | 'duplicate' | 'invalid' | 'capacity'
+
+export interface BulkBookmarkCandidate {
+  input: string
+  status: BulkBookmarkStatus
+  url?: string
+  title?: string
+}
+
+export interface BulkBookmarkPreview {
+  items: BulkBookmarkCandidate[]
+  readyCount: number
+  tooLong: boolean
+  overflow: number
+}
+
+export function previewBulkBookmarks(library: BrowserBookmarkLibrary, text: string): BulkBookmarkPreview {
+  const tooLong = text.length > BULK_BOOKMARK_TEXT_LIMIT
+  const entries = tooLong ? [] : splitBookmarkInput(text)
+  const existing = new Set(library.bookmarks.map(item => item.url))
+  const seen = new Set<string>()
+  const free = BOOKMARK_LIMIT - library.bookmarks.length
+  let readyCount = 0
+  const items: BulkBookmarkCandidate[] = entries.slice(0, BOOKMARK_LIMIT).map(input => {
+    const address = parseBookmarkAddress(input)
+    if (!address) return { input, status: 'invalid' }
+    const { url, title } = address
+    let status: BulkBookmarkStatus
+    if (existing.has(url)) status = 'existing'
+    else if (seen.has(url)) status = 'duplicate'
+    else if (readyCount >= free) status = 'capacity'
+    else { status = 'ready'; readyCount++ }
+    seen.add(url)
+    return { input, url, title, status }
+  })
+  return { items, readyCount, tooLong, overflow: Math.max(0, entries.length - BOOKMARK_LIMIT) }
+}
+
+export function addBulkBookmarks(library: BrowserBookmarkLibrary, text: string,
+  folderId: string | null, time = Date.now()): BrowserBookmarkLibrary {
+  assertFolder(library, folderId)
+  const { items, readyCount } = previewBulkBookmarks(library, text)
+  if (!readyCount) return library
+  const added = items.flatMap(({ url, title, status }) =>
+    status === 'ready' && url && title ? [{ url, title: cleanName(title, 160), folderId, time }] : [])
+  return { ...library, bookmarks: [...added, ...library.bookmarks] }
+}
+
 export function addBookmark(library: BrowserBookmarkLibrary, name: string, address: string,
   folderId: string | null, time = Date.now()): BrowserBookmarkLibrary {
   assertFolder(library, folderId)
@@ -175,7 +225,7 @@ export function addBookmark(library: BrowserBookmarkLibrary, name: string, addre
   const normalized = normalizeBrowserVisits([{url:address.trim(),title,time}])[0]
   if (!normalized) throw new Error('请输入有效的 HTTP 或 HTTPS 网址')
   if (library.bookmarks.some(bookmark => bookmark.url === normalized.url)) throw new Error('该网址已存在于书签中')
-  if (library.bookmarks.length >= 500) throw new Error('最多保存 500 个书签')
+  if (library.bookmarks.length >= BOOKMARK_LIMIT) throw new Error('最多保存 500 个书签')
   return {...library, bookmarks:[{...normalized,folderId}, ...library.bookmarks]}
 }
 
@@ -210,4 +260,20 @@ export function bookmarkFolderPath(library: BrowserBookmarkLibrary, folderId: st
 export function newBookmarkFolderId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return 'f_' + crypto.randomUUID().replace(/-/g, '')
   return 'f_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12)
+}
+
+/** Merge only title changes; a manual title edit, deletion or re-add always wins. */
+export function applyBookmarkTitleChanges(
+  library: BrowserBookmarkLibrary, results: readonly BookmarkTitleResult[],
+): BrowserBookmarkLibrary {
+  const byUrl = new Map(results.filter(result => result.status === 'updated').map(result => [result.url, result]))
+  if (!byUrl.size) return library
+  let changed = false
+  const bookmarks = library.bookmarks.map(bookmark => {
+    const item = byUrl.get(bookmark.url)
+    if (!item || item.status !== 'updated' || item.time !== bookmark.time || item.title !== bookmark.title) return bookmark
+    changed = true
+    return { ...bookmark, title: item.newTitle }
+  })
+  return changed ? { ...library, bookmarks } : library
 }

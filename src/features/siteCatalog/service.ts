@@ -5,6 +5,8 @@ import { fetchAbsoluteText, fetchAbsoluteFormPost } from '../../lib/http'
 import { catalogItemsToArticles } from '../catalogEngine/toArticles'
 import { extractCatalog } from '../catalogEngine/engine'
 import type { NewsSource } from '../../sources/registry'
+import { getCmsVideoCatalog } from '../../sources/registry/cmsStarters'
+import { curatedCinemaCategories, curatedCinemaItems, curatedCinemaMore, curatedCinemaNextUrl } from './curatedVideoCatalog'
 import { catalogRequestOptions, catalogUserAgent } from './requestIdentity'
 import type { CatalogSnapshotReader } from './renderedPage'
 import { discoverCatalogPagination, discoverCatalogProfile } from './capabilities'
@@ -23,6 +25,16 @@ function sameContentUrl(left: string, right: string): boolean {
   return normalize(left) === normalize(right)
 }
 
+function visibleBodyText(document: Document): string {
+  const body = document.body
+  if (!body) return ''
+  const clone = body.cloneNode(true) as Element
+  for (const hidden of clone.querySelectorAll('script, style, noscript, template')) {
+    hidden.remove()
+  }
+  return (clone.textContent || '').replace(/\s+/g, ' ').trim()
+}
+
 export function parseCatalogPage(source: NewsSource, request: CatalogRequest, html: string, finalUrl = request.url): CatalogPage {
   const ctx = pageContext(html, finalUrl)
   const previous = catalogProfileFor({ ...source, url: finalUrl })
@@ -38,32 +50,60 @@ export function parseCatalogPage(source: NewsSource, request: CatalogRequest, ht
     capabilities.search = search
     capabilities.searchEvidence = { confidence: 'direct', signals: ['previously-observed-site-search'] }
   }
-  const catalog = extractCatalog(html, finalUrl, { minItems: 1, document: ctx.document })
+  const provider = getCmsVideoCatalog(source)
+  const filmItems = provider ? curatedCinemaItems(provider, ctx.document, finalUrl, source.url) : undefined
+  const catalog = filmItems ? { items: filmItems, truncated: false } : extractCatalog(html, finalUrl, { minItems: 1, document: ctx.document })
   const canonical = siteUrl(ctx.document.querySelector('link[rel~="canonical"][href]')?.getAttribute('href') || '', ctx.baseUrl)
   let kind: CatalogPageKind = 'catalog'
   const title = ctx.document.querySelector('title')?.textContent || ''
+  const bodyText = visibleBodyText(ctx.document)
+  const looksLikeSearchPage = /(?:search|so|query|wd=|q=|keyword=)/i.test(finalUrl) || request.method === 'POST'
+  const emptySearchSignal = /(?:共找到\s*0\s*[个条部]|没有找到相关|未找到相关|暂无相关|搜索结果为空|0\s*results?\s*found|no\s*results?\s*found)/i.test(bodyText)
+  const onlyTextRankFallback = catalog.items.length > 0 && catalog.items.every((item) => !item.image && item.rank != null)
   if (/just a moment|attention required|access denied|verify.*human|安全验证|访问受限|人机验证/i.test(title) || ctx.document.querySelector('#challenge-form, .cf-challenge, #captcha-container')) kind = 'blocked'
+  else if (looksLikeSearchPage && emptySearchSignal && onlyTextRankFallback) kind = 'empty'
   else if (!catalog.items.length) {
-    const text = ctx.document.body?.textContent || ''
-    if (/暂无|没有找到|未找到|无相关|no results|nothing found|not found/i.test(text)) kind = 'empty'
-    else if (navigation.groups.length || capabilities.controls.length || capabilities.search) kind = 'navigation'
-    else if (ctx.document.querySelector('script[src]') && text.trim().length < 100) kind = 'dynamic'
+    const hasDynamicShell = Boolean(ctx.document.querySelector('script[src]') && bodyText.length < 100)
+    if (/暂无|没有找到|未找到|无相关|no results|nothing found|not found/i.test(bodyText)) kind = 'empty'
+    else if (navigation.groups.length || capabilities.controls.length) kind = 'navigation'
+    else if (hasDynamicShell) kind = 'dynamic'
+    else if (capabilities.search) kind = 'navigation'
     else kind = 'unsupported'
   } else if (ctx.document.querySelector('meta[property="og:type"][content="article"]') && ctx.document.querySelector('main h1, article h1')) kind = 'detail'
   else if (catalog.items.length === 1 && sameContentUrl(catalog.items[0].originUrl, finalUrl)) kind = 'detail'
   else if (catalog.items.length === 1 && canonical && sameContentUrl(catalog.items[0].originUrl, canonical) && ctx.document.querySelector('main h1, article h1, [role="main"] h1')) kind = 'detail'
   const articles = kind === 'catalog' ? catalogItemsToArticles({ ...source, catalogProfile: profile }, catalog.items, Date.now()) : []
   const exclude = new Set([...profile.categories.map(category => category.url), ...navigation.groups.flatMap(group => group.links.map(link => link.url))])
-  const filtered = articles.filter((article) => !exclude.has(article.originUrl))
+  const filtered = provider ? articles : articles.filter((article) => !exclude.has(article.originUrl))
   if (kind === 'catalog' && !filtered.length) kind = navigation.groups.length ? 'navigation' : 'unsupported'
-  const pagination = discoverCatalogPagination(html, finalUrl, ctx.document)
-  if (!pagination.nextUrl && capabilities.nextRequest) pagination.nextRequest = capabilities.nextRequest
+  const discoveredPagination = discoverCatalogPagination(html, finalUrl, ctx.document)
+  const curatedNext = provider
+    ? curatedCinemaNextUrl(provider, finalUrl, discoveredPagination.nextUrl) ?? curatedCinemaMore(provider, ctx.document, finalUrl)
+    : undefined
+  const pagination = provider
+    ? (curatedNext ? { kind: 'next-link' as const, nextUrl: curatedNext } : { kind: 'none' as const })
+    : discoveredPagination
+  if (!provider && !pagination.nextUrl && capabilities.nextRequest) pagination.nextRequest = capabilities.nextRequest
   const itemMetadata: NonNullable<CatalogPage['itemMetadata']> = {}
   for (const item of catalog.items) {
     if (!filtered.some(article => article.originUrl === item.originUrl)) continue
-    itemMetadata[item.originUrl] = { entityType: item.entityType ?? item.contentType ?? 'unknown', rank: item.rank, score: item.score }
+    itemMetadata[item.originUrl] = {
+      entityType: item.entityType ?? item.contentType ?? 'unknown',
+      rank: item.rank,
+      score: item.score,
+      ...(item.badge ? { badge: item.badge } : {}),
+    }
   }
-  return { request, url: finalUrl, profile, capabilities, itemMetadata, navigation: { activePrimaryUrl: navigation.activePrimaryUrl, groups: navigation.groups }, articles: filtered, pagination, kind, truncated: catalog.truncated === true }
+  const inCatalog = (url: string) => !provider || Boolean(curatedCinemaNextUrl(provider, finalUrl, url))
+  const groups = provider ? navigation.groups.flatMap(group => {
+    const links = group.links.filter(link => inCatalog(link.url))
+    return links.length ? [{ ...group, links }] : []
+  }) : navigation.groups
+  const curatedCategories = provider ? curatedCinemaCategories(provider, ctx.document, finalUrl) : []
+  const currentProfile = provider
+    ? { ...profile, categories: curatedCategories.length ? curatedCategories : profile.categories.filter(link => inCatalog(link.url)), search: undefined, sorts: undefined, filters: undefined }
+    : profile
+  return { request, url: finalUrl, profile: currentProfile, capabilities: provider ? undefined : capabilities, itemMetadata, navigation: { activePrimaryUrl: navigation.activePrimaryUrl, groups }, articles: filtered, pagination, kind, truncated: catalog.truncated === true }
 }
 
 export interface LoadCatalogOptions {

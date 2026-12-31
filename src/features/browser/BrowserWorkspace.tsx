@@ -1,8 +1,9 @@
+import {BrowserLoadProgress} from './BrowserLoadProgress'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bookmark, BookmarkCheck, ChevronRight, Clock3, Copy,
-  Download, Film, Globe2, Home, Images, Laptop, LoaderCircle, LogOut, ScanText, Share2, Shield,
-  MoreHorizontal, Pencil, Play, Plus, RefreshCw, Settings2, ShieldCheck, Trash2, X, BotMessageSquare,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bookmark, BookmarkCheck, BookmarkPlus, ChevronRight, Clock3, Copy,
+  Download, EyeOff, Film, Globe2, Home, Images, Laptop, LayoutGrid, LoaderCircle, Lock, LogOut, ScanText, Share2, Shield,
+  MoreHorizontal, Pencil, Play, Plus, RefreshCw, Settings2, ShieldCheck, SlidersHorizontal, Trash2, X, BotMessageSquare,
 } from 'lucide-react'
 import { Share } from '@capacitor/share'
 import { Capacitor } from '@capacitor/core'
@@ -13,13 +14,12 @@ import {loadUserScripts,saveUserScripts} from './scripts'
 import { useHardwareBackLayer } from '../../hooks/useHardwareBackLayer'
 import { useStartupBlocker } from '../../hooks/useStartupReadiness'
 import { suppressBrowserLogs } from '../../lib/logger'
-import { InkVideoPlayer } from '../../components/InkVideoPlayer'
 import { VideoSessionManagerContext } from '../floatingVideo/context'
 import type { MediaResourceDescriptor } from '../mediaSniffer/types'
 import { ScriptManager } from './ScriptManager'
 import {
   addBrowserShortcut, compactRecentSites, moveBrowserShortcut, normalizeBrowserHost,
-  normalizeBrowserShortcuts, normalizeBrowserVisits, normalizeHiddenBrowserHosts,
+  normalizeBrowserShortcuts, normalizeBrowserVisits, normalizeHiddenBrowserHosts, pruneRetiredBrowserShortcut,
   removeSiteHistory, saveBrowserVisit, type BrowserShortcut, type BrowserVisit,
 } from './browserHistory'
 import { browserMediaResources, browserResourceTitle, browserResourceDetails, browserResourceTracks } from './browserMedia'
@@ -42,6 +42,7 @@ import { BrowserSearchPanel } from './BrowserSearchPanel'
 import { BrowserPlacesPanel } from './BrowserPlacesPanel'
 import { BrowserBookmarkManager } from './BrowserBookmarkManager'
 import { BrowserTabsPanel } from './BrowserTabsPanel'
+import { BrowserMediaPlayerPage } from './BrowserMediaPlayerPage'
 import { BrowserSettingsPanel } from './BrowserSettingsPanel'
 import { BROWSER_OPEN_EVENT, type BrowserOpenDetail } from './browserOpen'
 
@@ -85,6 +86,7 @@ export function BrowserWorkspace({
   const viewport = useRef<HTMLDivElement>(null)
   const [panel, setPanel] = useState<Panel>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [searchPlacement, setSearchPlacement] = useState<'top' | 'bottom'>('top')
   const [agentOpen, setAgentOpen] = useState(false)
   const [agentMinimized, setAgentMinimized] = useState(false)
   const [agentBusy, setAgentBusy] = useState(false)
@@ -154,6 +156,14 @@ export function BrowserWorkspace({
   const registerBookmarkBack = useCallback((handler: () => boolean) => {bookmarkBackRef.current = handler}, [])
   const [hiddenHosts, setHiddenHosts] = useState(() => normalizeHiddenBrowserHosts(readBrowserList(BROWSER_KEYS.hiddenHosts)))
   const [shortcuts, setShortcuts] = useState(() => normalizeBrowserShortcuts(readBrowserList(BROWSER_KEYS.shortcuts)))
+  useEffect(() => {
+    const persisted = readBrowserList(BROWSER_KEYS.shortcuts)
+    const retained = pruneRetiredBrowserShortcut(persisted)
+    if (retained === persisted) return
+    try { writeBrowserPreference(BROWSER_KEYS.shortcuts, retained) } catch {
+      // A read-only store still receives the filtered list in this browser.
+    }
+  }, [])
   const [hideRecent, setHideRecent] = useState(() => readBrowserPreference(BROWSER_KEYS.hideRecent) === 'true')
   const [bottomAddress, setBottomAddress] = useState(() => readBrowserPreference(BROWSER_KEYS.addressPosition) !== 'top')
   const [search, setSearch] = useState<BrowserSearchChoice>(loadBrowserSearchEngine)
@@ -228,8 +238,6 @@ export function BrowserWorkspace({
   const clearPageFind = session.clearFind
   useEffect(() => {setFindOpen(false); clearPageFind()}, [current, session.state.tabId, clearPageFind])
   const active = /^https?:\/\//i.test(current)
-  const pageBehindStatusBar = bottomAddress && active && !covered && !playing
-    && !session.state.error && !session.state.retrying
   // Ink Player can float without stopping playback. Let the website resume
   // behind it; the native frame clips only the floating video's actual rect.
   // A player originating elsewhere must not close this browser's playback UI.
@@ -281,7 +289,23 @@ export function BrowserWorkspace({
   const resources = useMemo(() => mediaEntries.filter(item => !item.isAd && !item.drm), [mediaEntries])
   const blockedResources = active && browserMediaMatchesPage(current, currentMedia?.pageUrl)
     ? mediaEntries.filter(item => item.isAd || item.drm) : []
-  const currentResources = active && browserMediaMatchesPage(current, currentMedia?.pageUrl) ? resources : []
+  const currentResources = useMemo(
+    () => (active && browserMediaMatchesPage(current, currentMedia?.pageUrl) ? resources : []),
+    [active, current, currentMedia?.pageUrl, resources],
+  )
+  const playbackResources = useMemo(() => {
+    if (!playing) return []
+    const merged = [...playing.resources]
+    const seen = new Set(merged.map(item => `${item.url}|${item.type}`))
+    for (const item of currentResources) {
+      const key = `${item.url}|${item.type}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        merged.push(item)
+      }
+    }
+    return merged
+  }, [playing, currentResources])
   const discoveryCount = playing ? 0 : currentResources.length
   const recent = useMemo(() => compactRecentSites(history, hiddenHosts, 4), [history, hiddenHosts])
 
@@ -347,7 +371,7 @@ export function BrowserWorkspace({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && panel !== 'scripts' && !event.defaultPrevented) {event.preventDefault(); handleBack()}
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {event.preventDefault(); showSearch()}
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {event.preventDefault(); showSearch(bottomAddress ? 'bottom' : 'top')}
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && active) {event.preventDefault(); openFind()}
     }
     window.addEventListener('keydown', onKey)
@@ -395,12 +419,18 @@ export function BrowserWorkspace({
     window.addEventListener(BROWSER_OPEN_EVENT, handleOpen)
     return () => window.removeEventListener(BROWSER_OPEN_EVENT, handleOpen)
   }, [session])
-  const showSearch = () => {if (findOpen) closeFind(); setAgentMinimized(true); setPanel(null); session.setError(''); setSearchOpen(true)}
+  const showSearch = (placement: 'top' | 'bottom' = 'top') => {if (findOpen) closeFind(); setAgentMinimized(true); setPanel(null); session.setError(''); setSearchPlacement(placement); setSearchOpen(true)}
   const openPanel = (next: Panel) => {
     if (next) setAgentMinimized(true)
     setSearchOpen(false)
     setPanel(next)
     // BrowserTabsPanel refreshes thumbnails on mount; avoid a second capture here.
+  }
+  const selectSheetAction = (action: () => void) => {
+    // Let navigation replace the sheet in the same render; run native/clipboard
+    // actions inside the initiating tap instead of waiting for a bridge reply.
+    setPanel(null)
+    action()
   }
   const runCommand = (command: BrowserCommand) => {
     setPanel(null)
@@ -417,7 +447,12 @@ export function BrowserWorkspace({
   }
   const copy = async (value: string) => {
     try {
-      await navigator.clipboard.writeText(value)
+      if (Capacitor.getPlatform() === 'android') {
+        const {systemFeedback} = await nativeBrowser.copyPageAddress({url: value, sensitive: historyHidden})
+        if (systemFeedback) return
+      } else {
+        await navigator.clipboard.writeText(value)
+      }
       setNotice({message: '网址已复制'})
     } catch {setNotice({message: '复制失败，请重试', error: true})}
   }
@@ -443,7 +478,6 @@ export function BrowserWorkspace({
       const saved = saveBookmarkLibrary(scope, next)
       if (scope === 'private') setPrivateLibrary(saved)
       else setNormalLibrary(saved)
-      setNotice({message:'书签已更新'})
       return true
     } catch (error) {
       setNotice({message:error instanceof Error ? error.message : '保存失败，请重试',error:true})
@@ -579,25 +613,31 @@ export function BrowserWorkspace({
 
   const openMediaPanel = () => {openPanel('media'); if (active) void session.command('scanMedia')}
 
-  const menuItems: {label: string; icon: typeof Bookmark; action: () => void; disabled?: boolean; selected?: boolean; badge?: string}[] = [
-    {label: marked ? '已加书签' : '添加书签', icon: marked ? BookmarkCheck : Bookmark, action: toggleBookmark, disabled: !active, selected: marked},
+  const activeScriptCount = active ? (session.state.activeScriptCount ?? 0) : 0
+  type ToolItem = {label: string; icon: typeof Bookmark; action: () => void; disabled?: boolean; selected?: boolean; badge?: string}
+  const commonMenuItems: ToolItem[] = [
+    {label: marked ? '已加书签' : '添加书签', icon: marked ? BookmarkCheck : BookmarkPlus, action: toggleBookmark, disabled: !active, selected: marked},
     {label:'书签', icon:Bookmark, action:() => openPanel('bookmarks')},
     {label:'浏览历史', icon:Clock3, action:() => openPanel('history'), disabled:historyHidden},
     {label:'下载管理', icon:Download, action:() => runCommand('downloads')},
-    {label:'主页', icon:Home, action:goHome, disabled:session.pending},
     {label:'媒体资源', icon:Film, action:openMediaPanel, disabled:!active, badge:currentResources.length ? String(currentResources.length) : undefined},
-    {label:'AI 浏览助手', icon:BotMessageSquare, action:()=>{setPanel(null);setAgentMinimized(false);setAgentOpen(true)}},
-    {label:'用户脚本', icon:ShieldCheck, action:() => openPanel('scripts'), badge:active ? String(session.state.activeScriptCount ?? 0) : undefined},
-    {label:'脚本菜单', icon:Settings2, action:() => runCommand('scriptMenu'), disabled:!active},
-    {label:'新建标签', icon:Plus, action:() => runCommand('new'), disabled:session.tabs.length >= 6},
-    {label:'桌面网页', icon:Laptop, action:toggleDesktop, disabled:!active || session.pending, selected:preferences.userAgentMode === 'desktop'},
-    {label:'添加到主页', icon:Home, action:() => {setPanel(null); editShortcut({name:title, url:current})}, disabled:!active || shortcuts.length >= 8},
     {label:'看图模式', icon:Images, action:showImages, disabled:!active},
     {label:'页内查找', icon:ScanText, action:openFind, disabled:!active},
     {label:'分享网页', icon:Share2, action:() => {void sharePage()}, disabled:!active},
-    {label:'隐私模式', icon:Shield, action:() => {void changePrivateMode(!privateMode)}, disabled:session.pending || (capabilities.isolatedProfiles === false && !privateMode), selected:privateMode},
-    {label:'无痕模式', icon:ShieldCheck, action:() => {void updatePreferences({...preferences, incognitoMode: !preferences.incognitoMode, privateMode: false})}, disabled:session.pending || (capabilities.isolatedProfiles === false && !preferences.incognitoMode), selected:preferences.incognitoMode},
+  ]
+  const workspaceMenuItems: ToolItem[] = [
+    {label:'AI 浏览助手', icon:BotMessageSquare, action:()=>{setAgentMinimized(false);setAgentOpen(true)}},
+    {label:'新建标签', icon:Plus, action:() => runCommand('new'), disabled:session.tabs.length >= 6},
+    {label:'主页', icon:Home, action:goHome, disabled:session.pending},
+    {label:'添加到主页', icon:LayoutGrid, action:() => editShortcut({name:title, url:current}), disabled:!active || shortcuts.length >= 8},
+    {label:'用户脚本', icon:ShieldCheck, action:() => openPanel('scripts'), badge:activeScriptCount > 0 ? String(activeScriptCount) : undefined},
+    {label:'脚本菜单', icon:SlidersHorizontal, action:() => runCommand('scriptMenu'), disabled:!active},
+    {label:'桌面网页', icon:Laptop, action:toggleDesktop, disabled:!active || session.pending, selected:preferences.userAgentMode === 'desktop'},
     {label:'浏览设置', icon:Settings2, action:() => openPanel('settings')},
+  ]
+  const modeMenuItems: ToolItem[] = [
+    {label:'隐私模式', icon:Shield, action:() => {void changePrivateMode(!privateMode)}, disabled:session.pending || (capabilities.isolatedProfiles === false && !privateMode), selected:privateMode},
+    {label:'无痕模式', icon:EyeOff, action:() => {void updatePreferences({...preferences, incognitoMode: !preferences.incognitoMode, privateMode: false})}, disabled:session.pending || (capabilities.isolatedProfiles === false && !preferences.incognitoMode), selected:preferences.incognitoMode},
     {label:'返回新闻', icon:LogOut, action:close},
   ]
 
@@ -605,11 +645,11 @@ export function BrowserWorkspace({
     {bottomAddress && <BrowserMediaStrip count={discoveryCount} open={panel === 'media'} onOpen={openMediaPanel}/>}
     <div className="browser-toolbar-row flex h-14 items-center gap-0.5 px-1.5">
       <BrowserIconButton label="返回新闻" onClick={close}><LogOut size={20} strokeWidth={1.8}/></BrowserIconButton>
-      <BrowserIconButton label="主页" className="browser-toolbar-compact-optional" disabled={session.pending} onClick={goHome}><Home size={20} strokeWidth={1.8}/></BrowserIconButton>
+      <BrowserIconButton label="主页" className="browser-toolbar-compact-optional browser-toolbar-home" disabled={session.pending} onClick={goHome}><Home size={20} strokeWidth={1.8}/></BrowserIconButton>
       <BrowserAddressBar active={active} current={current} privateMode={privateMode}
         mediaCount={discoveryCount} mediaTabId={session.state.tabId} mediaPage={currentMedia?.pageUrl}
         mediaPanelOpen={panel === 'media'} onOpenSite={() => openPanel('site')}
-        onSearch={showSearch} onOpenMedia={openMediaPanel}/>
+        onSearch={() => showSearch(bottomAddress ? 'bottom' : 'top')} onOpenMedia={openMediaPanel}/>
       <BrowserIconButton label={session.state.loading ? '停止加载' : '刷新'} disabled={!active || (!session.state.loading && session.pending)} onClick={() => runCommand(session.state.loading ? 'stop' : 'reload')}>
         {session.state.loading ? <BrowserLoadingStopIcon size={20}/> : <RefreshCw size={19} strokeWidth={1.8}/>}
       </BrowserIconButton>
@@ -626,10 +666,7 @@ export function BrowserWorkspace({
       <BrowserIconButton label="网页工具" onClick={() => openPanel(panel === 'menu' ? null : 'menu')}><MoreHorizontal size={20} strokeWidth={1.8}/></BrowserIconButton>
     </div>
     {!bottomAddress && <BrowserMediaStrip count={discoveryCount} open={panel === 'media'} onOpen={openMediaPanel}/>}
-    {session.state.loading && <div role="progressbar" aria-label="网页加载进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={session.state.progress ?? 0}
-      className="pointer-events-none absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-haze">
-      <div className="h-full bg-cinnabar transition-[width] duration-150" style={{width: Math.max(4, session.state.progress ?? 4) + '%'}}/>
-    </div>}
+    {session.state.loading && <BrowserLoadProgress state={session.state} meter={session.loadMeter}/>}
   </nav>
 
   return <div ref={workspace} tabIndex={-1} role="dialog" aria-label="NewsNook 网页浏览器" aria-modal="true"
@@ -643,14 +680,14 @@ export function BrowserWorkspace({
         event.currentTarget.dataset.focusInput = 'keyboard'
       }
     }}
-    style={{paddingTop:pageBehindStatusBar ? 0 : 'var(--sat)', paddingBottom:'var(--sab)'}}>
+    style={{paddingTop:'var(--sat)', backgroundColor:playing ? '#000' : (bottomAddress ? 'var(--color-ink)' : 'var(--color-ink-raised)'), paddingBottom:'var(--sab)'}}>
     {!bottomAddress && toolbar}
     <div ref={viewport} data-browser-viewport className="relative min-h-0 flex-1 overflow-hidden bg-ink">
       {session.state.openingPopup && !active && !playing && <div role="status" className="flex h-full flex-col items-center justify-center gap-3 text-paper-muted">
         <LoaderCircle size={26} className="browser-loading-icon" aria-hidden="true"/>
         <span className="text-sm">正在打开新标签页…</span>
       </div>}
-      {!active && !session.state.openingPopup && !playing && <BrowserStartPage privateMode={privateMode} incognitoMode={preferences.incognitoMode} shortcuts={shortcuts} recent={recent} onSearch={showSearch}
+      {!active && !session.state.openingPopup && !playing && <BrowserStartPage privateMode={privateMode} incognitoMode={preferences.incognitoMode} shortcuts={shortcuts} recent={recent} onSearch={() => showSearch('top')}
         hideRecent={hideRecent} onToggleHideRecent={toggleHideRecent}
         onOpen={url => {void openAddress(url)}} onAddShortcut={() => editShortcut({name:'',url:''})}
         onShortcutOptions={index => setPlaceAction({kind:'shortcut', index})}
@@ -667,24 +704,29 @@ export function BrowserWorkspace({
         <button type="button" disabled={session.pending} onClick={() => {void session.command('reload')}}
           className="mt-6 flex min-h-11 items-center gap-2 rounded-xl bg-paper px-5 text-[14px] font-medium text-ink disabled:opacity-50"><RefreshCw size={17}/>重新加载</button>
       </div>}
-      {playing && <div className="absolute inset-0 z-20 flex flex-col bg-ink">
-        <header className="flex min-h-14 items-center gap-2 border-b border-haze px-2">
-          <BrowserIconButton label="返回网页" onClick={closePlaybackToPage}><ArrowLeft size={21}/></BrowserIconButton>
-          <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold">网页视频</h2>
-          <button type="button" onClick={() => setPanel('media')} className="min-h-11 px-3 text-[14px] text-paper-muted">切换资源</button>
-        </header>
-        {playError && <p role="alert" className="px-4 py-3 text-[14px] text-paper">{playError}</p>}
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
-          <div className="w-full min-w-0">
-          <InkVideoPlayer key={playing.selection} src={playing.resource.url} resources={playing.resources} title={playing.title} format={playing.resource.type}
-            sourcePage={playing.resource.pageUrl} requestHeaders={playing.resource.requestHeaders} extraUrls={playing.resource.relatedUrls} autoPlay mediaPageHost={false}
-            overlayContainer={workspace.current ?? undefined} suppressResourceFab
-            onPlaybackError={() => setPlayError('视频播放失败，请选择其他资源')}/>
-          </div>
-        </div>
-      </div>}
     </div>
-    {agentOpen && <BrowserAgentPanel tabId={session.state.tabId} loading={session.state.loading} progress={session.state.progress}
+    {playing && <BrowserMediaPlayerPage
+      selection={playing.selection}
+      resource={playing.resource}
+      resources={playbackResources}
+      title={playing.title}
+      playError={playError}
+      canScanMedia={active}
+      scanningPending={session.pending}
+      overlayContainer={workspace.current}
+      onBack={closePlaybackToPage}
+      onSelectResource={resource => {
+        setPlayError('')
+        setRevealingPage(false)
+        setPlaying({resource, resources: playbackResources, title: playing.title, selection: ++playbackSelection.current, tabId: playing.tabId})
+      }}
+      onOpenMediaList={() => setPanel('media')}
+      onScanMedia={() => {void session.command('scanMedia')}}
+      onCopyUrl={value => copy(value)}
+      onNotice={setNotice}
+      onPlaybackError={setPlayError}
+    />}
+    {agentOpen && <BrowserAgentPanel tabId={session.state.tabId} loading={session.state.loading}
       tabs={session.tabs} sheetRef={agentSheetRef} minimized={agentMinimized} onMinimize={()=>setAgentMinimized(true)}
       onNeedAttention={()=>{setPanel(null);setSearchOpen(false);setAgentMinimized(false)}} onBusyChange={setAgentBusy}
       onOperatingChange={setAgentOperating}
@@ -698,28 +740,75 @@ export function BrowserWorkspace({
       onClose={()=>{setAgentOpen(false);setAgentMinimized(false);setAgentBusy(false)}}/>}
     {bottomAddress && toolbar}
 
-    {searchOpen && <BrowserSearchPanel privateMode={historyHidden} current={active ? current : ''} initialValue={active ? current : ''} engine={search} history={history}
+    {searchOpen && <BrowserSearchPanel placement={searchPlacement} privateMode={historyHidden} current={active ? current : ''} initialValue={active ? current : ''} engine={search} history={history}
       pending={session.pending} error={session.error} onClose={() => {setSearchOpen(false); session.setError('')}}
       onOpen={openAddress} onEngineChange={saveSearchEngine} onCopy={value => {void copy(value)}}/>}
 
     {panel === 'menu' && <BrowserSheet title="网页工具" onClose={() => setPanel(null)}>
-      {active && <p className="mb-2 truncate px-1 text-[13px] text-paper-muted">{browserHostLabel(current)}</p>}
-      <div className="mb-3 grid grid-cols-4 border-b border-haze pb-3">
-        {([
-          {label:'后退', icon:ArrowLeft, command:'back', disabled:!session.state.back},
-          {label:'前进', icon:ArrowRight, command:'forward', disabled:!session.state.forward},
-          {label:session.state.loading ? '停止' : '刷新', icon:session.state.loading ? BrowserLoadingStopIcon : RefreshCw, command:session.state.loading ? 'stop' : 'reload', disabled:!active},
-        ] as const).map(item => <button type="button" key={item.label} disabled={item.disabled || (session.pending && item.command !== 'stop')} onClick={() => runCommand(item.command)}
-          className="flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-xl text-[13px] text-paper-muted disabled:opacity-30 active:bg-haze"><item.icon size={20}/>{item.label}</button>)}
-        <button type="button" disabled={!active} onClick={() => {void copy(current)}} className="flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-xl text-[13px] text-paper-muted disabled:opacity-30 active:bg-haze"><Copy size={19}/>复制网址</button>
-      </div>
-      <div className="browser-tools-grid grid grid-cols-4 gap-x-1 gap-y-1.5">
-        {menuItems.map(item => <button key={item.label} type="button" disabled={item.disabled || (session.pending && item.label !== '返回新闻')}
-          aria-pressed={item.selected === undefined ? undefined : item.selected} onClick={item.action}
-          className={'relative flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-2 rounded-2xl px-1 py-2 text-center transition-colors active:bg-haze disabled:opacity-30 ' + (item.selected ? 'bg-haze text-paper' : 'text-paper')}>
-          <span className="relative"><item.icon size={23} strokeWidth={1.65}/>{item.badge && <span className="absolute -top-2 -right-3 flex min-w-4 items-center justify-center rounded-full bg-paper px-1 text-[10px] font-semibold text-ink">{item.badge}</span>}</span>
-          <span className="w-full text-[13px] leading-snug">{item.label}</span>
-        </button>)}
+      <div className="browser-tools-body">
+        {active && <div className="browser-tools-site">
+          <span className="browser-tools-site-icon" aria-hidden="true">
+            {/^https:/i.test(current) ? <Lock size={12} strokeWidth={2.1}/> : <Globe2 size={12} strokeWidth={2}/>}
+          </span>
+          <span className="browser-tools-site-host" title={current}>{browserHostLabel(current)}</span>
+          {privateMode && <span className="browser-tools-site-tag">隐私</span>}
+          {!privateMode && preferences.incognitoMode && <span className="browser-tools-site-tag">无痕</span>}
+        </div>}
+
+        <div className="browser-tools-quick" role="group" aria-label="快捷导航">
+          {([
+            {label:'后退', icon:ArrowLeft, command:'back', disabled:!session.state.back},
+            {label:'前进', icon:ArrowRight, command:'forward', disabled:!session.state.forward},
+            {label:session.state.loading ? '停止' : '刷新', icon:session.state.loading ? BrowserLoadingStopIcon : RefreshCw, command:session.state.loading ? 'stop' : 'reload', disabled:!active},
+          ] as const).map(item => <button type="button" key={item.label} disabled={item.disabled || (session.pending && item.command !== 'stop')} onClick={() => selectSheetAction(() => runCommand(item.command))}
+            className="browser-tools-quick-btn">
+            <item.icon size={16} strokeWidth={1.85} aria-hidden="true"/>
+            <span>{item.label}</span>
+          </button>)}
+          <button type="button" disabled={!active} onClick={() => selectSheetAction(() => {void copy(current)})} className="browser-tools-quick-btn">
+            <Copy size={15} strokeWidth={1.85} aria-hidden="true"/>
+            <span>复制网址</span>
+          </button>
+        </div>
+
+        <section className="browser-tools-group" aria-label="常用操作">
+          <h3 className="browser-tools-group-title">常用</h3>
+          <div className="browser-tools-grid">
+            {commonMenuItems.map(item => <button key={item.label} type="button" disabled={item.disabled || session.pending}
+              aria-pressed={item.selected === undefined ? undefined : item.selected} onClick={() => selectSheetAction(item.action)}
+              className={'browser-tools-tile' + (item.selected ? ' is-active' : '')}>
+              <span className="browser-tools-tile-icon">
+                <item.icon size={17} strokeWidth={1.75} aria-hidden="true"/>
+                {item.badge && <span className="browser-tools-badge">{item.badge}</span>}
+              </span>
+              <span className="browser-tools-tile-label">{item.label}</span>
+            </button>)}
+          </div>
+        </section>
+
+        <section className="browser-tools-group" aria-label="工具与窗口">
+          <h3 className="browser-tools-group-title">工具与窗口</h3>
+          <div className="browser-tools-grid">
+            {workspaceMenuItems.map(item => <button key={item.label} type="button" disabled={item.disabled || session.pending}
+              aria-pressed={item.selected === undefined ? undefined : item.selected} onClick={() => selectSheetAction(item.action)}
+              className={'browser-tools-tile' + (item.selected ? ' is-active' : '')}>
+              <span className="browser-tools-tile-icon">
+                <item.icon size={17} strokeWidth={1.75} aria-hidden="true"/>
+                {item.badge && <span className="browser-tools-badge">{item.badge}</span>}
+              </span>
+              <span className="browser-tools-tile-label">{item.label}</span>
+            </button>)}
+          </div>
+        </section>
+
+        <div className="browser-tools-footer" role="group" aria-label="浏览模式与退出">
+          {modeMenuItems.map(item => <button key={item.label} type="button" disabled={item.disabled || (session.pending && item.label !== '返回新闻')}
+            aria-pressed={item.selected === undefined ? undefined : item.selected} onClick={() => selectSheetAction(item.action)}
+            className={'browser-tools-pill' + (item.selected ? ' is-active' : '') + (item.label === '返回新闻' ? ' is-exit' : '')}>
+            <item.icon size={14} strokeWidth={1.85} aria-hidden="true"/>
+            <span>{item.label}</span>
+          </button>)}
+        </div>
       </div>
     </BrowserSheet>}
 
@@ -765,9 +854,9 @@ export function BrowserWorkspace({
       </div>
       <p className="mb-4 break-all text-[13px] leading-relaxed text-paper-muted">{current}</p>
       <div className="divide-y divide-haze">
-        <ActionRow icon={Copy} label="复制网址" onClick={() => {void copy(current)}}/>
-        <ActionRow icon={Share2} label="分享网页" onClick={() => {void sharePage()}}/>
-        {effectiveCapabilities.clearSiteData && <ActionRow icon={Trash2} label="清除此网站数据" onClick={clearSite}/>}
+        <ActionRow icon={Copy} label="复制网址" onClick={() => selectSheetAction(() => {void copy(current)})}/>
+        <ActionRow icon={Share2} label="分享网页" onClick={() => selectSheetAction(() => {void sharePage()})}/>
+        {effectiveCapabilities.clearSiteData && <ActionRow icon={Trash2} label="清除此网站数据" onClick={() => selectSheetAction(clearSite)}/>}
       </div>
     </BrowserSheet>}
 
@@ -776,11 +865,17 @@ export function BrowserWorkspace({
         <span>{currentResources.length ? '发现 ' + currentResources.length + ' 个资源' : '浏览或播放视频后自动识别'}</span>
         <button type="button" disabled={!active || session.pending} onClick={() => {void session.command('scanMedia')}} className="flex min-h-11 items-center gap-1.5 px-2 disabled:opacity-30"><RefreshCw size={16}/>重新扫描</button>
       </div>
-      {currentResources.length ? <ul className="divide-y divide-haze">{currentResources.map(resource => <li key={resource.id || resource.url} className="flex items-center gap-3 py-4">
-        <Film size={21} className="shrink-0 text-paper-muted"/>
-        <MediaResourceSummary resource={resource}/>
-        <button type="button" aria-label={'播放 ' + browserResourceTitle(resource)} onClick={() => {setPlayError(''); setRevealingPage(false); setPlaying({resource, resources:currentResources, title, selection:++playbackSelection.current, tabId:session.state.tabId}); setPanel(null)}}
-          className="browser-media-play" title="播放"><Play size={20} strokeWidth={1.9} aria-hidden="true"/></button>
+      {currentResources.length ? <ul className="divide-y divide-haze">{currentResources.map(resource => <li key={resource.id || resource.url}>
+        <button
+          type="button"
+          aria-label={'播放 ' + browserResourceTitle(resource)}
+          onClick={() => {setPlayError(''); setRevealingPage(false); setPlaying({resource, resources:currentResources, title, selection:++playbackSelection.current, tabId:session.state.tabId}); setPanel(null)}}
+          className="flex w-full items-center gap-3 rounded-xl px-1.5 py-3.5 text-left transition-colors hover:bg-paper/5 active:bg-paper/10"
+        >
+          <Film size={21} className="shrink-0 text-paper-muted" aria-hidden="true"/>
+          <MediaResourceSummary resource={resource}/>
+          <span className="browser-media-play shrink-0" aria-hidden="true"><Play size={20} strokeWidth={1.9}/></span>
+        </button>
       </li>)}</ul> : <div className="flex min-h-40 flex-col items-center justify-center text-paper-muted"><Film size={30} strokeWidth={1.4}/><p className="mt-4 text-[14px]">暂未发现可播放资源</p></div>}
       {!!blockedResources.length && <details className="mt-3 border-t border-haze pt-3 text-[13px] text-paper-muted">
         <summary className="min-h-11 cursor-pointer py-3">已排除 {blockedResources.length} 个疑似广告或受保护资源</summary>
@@ -832,7 +927,11 @@ export function BrowserWorkspace({
           const request = confirmation
           setConfirming(true)
           void Promise.resolve().then(request.confirm).then(ok => {
-            if (ok) {setConfirmation(current => current === request ? null : current); setNotice({message:request.successMessage || '已清除'})}
+            if (ok) {
+              setConfirmation(current => current === request ? null : current)
+              const message = request.successMessage ?? '已清除'
+              if (message) setNotice({ message })
+            }
           }).catch(error => {setNotice({message:error instanceof Error ? error.message : '操作失败，请重试', error:true})}).finally(() => setConfirming(false))
         }} className="min-h-12 rounded-xl bg-cinnabar text-[14px] font-semibold text-white shadow-xs transition-opacity hover:opacity-90 active:scale-95 disabled:opacity-50">{confirming ? '正在处理' : confirmation.actionLabel || '确认删除'}</button>
       </div>

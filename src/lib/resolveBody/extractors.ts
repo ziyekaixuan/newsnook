@@ -13,6 +13,7 @@ import {
   absolutizeHtml,
   escapeHtml,
   stripTags,
+  type PublisherPreviewSource,
   type ResolvedBody,
 } from './shared'
 
@@ -302,6 +303,45 @@ export function extractWechatArticleTitle(pageHtml: string): string | undefined 
   return heading || undefined
 }
 
+/** The public text ends *before* the access panel. Readability drops the
+ * panel, so classify this boundary while we still have the publisher DOM.
+ * A login link in the navigation or a short last paragraph is not evidence. */
+function infzmPreview(
+  document: Document,
+  pageUrl: string,
+): { html: string; bodySource: PublisherPreviewSource } | undefined {
+  if (!/^https?:\/\/(?:www\.)?infzm\.com\/contents\/\d+(?:[/?#]|$)/i.test(pageUrl)) return
+  const body = document.querySelector('.nfzm-content__content > .nfzm-content__fulltext')
+  const gate = body?.nextElementSibling
+  if (!body?.parentElement || !gate?.matches('.nfzm-article-jumbotron, .nfzm-article-jumbotron--unauth')) return
+
+  // Only evidence inside the article's access panel counts. Normal pages also
+  // link to membership offers, including banners immediately below this panel.
+  const heading = gate.querySelector('.nfzm-article-jumbotron__header h3, h3')?.textContent?.trim() ?? ''
+  const actionPaths = new Set(Array.from(gate.querySelectorAll('a[href]'), (link) => {
+    try {
+      const url = new URL(link.getAttribute('href') ?? '', pageUrl)
+      return /^https?:$/.test(url.protocol) && url.hostname === 'passport.infzm.com' ? url.pathname : ''
+    } catch { return '' }
+  }))
+  let bodySource: PublisherPreviewSource
+  if (actionPaths.has('/payment') && /(?:订阅|购买|付费|开通会员)后|订阅专享|会员专享/.test(heading)) {
+    bodySource = 'publisher-paid-preview'
+  } else if (actionPaths.has('/login') && /登录后|请先登录/.test(heading)) {
+    bodySource = 'publisher-login-preview'
+  } else if (gate.classList.contains('nfzm-article-jumbotron--unauth')) {
+    bodySource = 'publisher-preview'
+  } else return
+
+  // Keep the publisher's order. Only direct siblings are editorial headers:
+  // a blockquote inside the body must not be prepended a second time.
+  const html = Array.from(body.parentElement.children)
+    .filter(node => node === body || node.matches('.nfzm-bq, .nfzm-content__team'))
+    .map(node => node.outerHTML)
+    .join('')
+  return { html, bodySource }
+}
+
 export async function extractWithReadability(
   pageHtml: string,
   pageUrl: string,
@@ -340,8 +380,32 @@ export async function extractWithReadability(
     }
   }
 
-  const { Readability } = await import('@mozilla/readability')
   const { document } = parseHTML(pageHtml)
+  const preview = infzmPreview(document as unknown as Document, pageUrl)
+  if (preview !== undefined) {
+    return {
+      contentHtml: await absolutizeHtml(preview.html, pageUrl),
+      image: firstImageIn(preview.html, pageUrl),
+      title: document.title?.replace(/\s*\|\s*南方周末\s*$/, '').trim() || undefined,
+      bodySource: preview.bodySource,
+    }
+  }
+
+  const { Readability } = await import('@mozilla/readability')
+  // linkedom otherwise inherits the application's location (https://localhost
+  // on Android). Readability resolves relative media before we normalize it.
+  const rawBase = document.querySelector('base[href]')?.getAttribute('href')
+  let publisherBase = pageUrl
+  if (rawBase) {
+    try {
+      const candidate = new URL(rawBase, pageUrl)
+      if (candidate.protocol === 'http:' || candidate.protocol === 'https:') publisherBase = candidate.href
+    } catch { /* a malformed publisher base must not replace the page URL */ }
+  }
+  Object.defineProperties(document, {
+    baseURI: { value: publisherBase },
+    documentURI: { value: pageUrl },
+  })
   removeEmbedChrome(document as unknown as Document)
   const reader = new Readability(document as unknown as Document, {
     charThreshold: 80,
@@ -386,7 +450,7 @@ export async function extractWithReadability(
     ? `${embeds}${article.content}`
     : article.content
 
-  const absolute = await absolutizeHtml(merged, pageUrl)
+  const absolute = await absolutizeHtml(merged, publisherBase)
   if (stripTags(absolute).length < 80 || isSoftNotFoundHtml(absolute)) {
     const fallback = await extractMainContentFallback(
       pageHtml,
@@ -399,7 +463,7 @@ export async function extractWithReadability(
   }
   return {
     contentHtml: absolute,
-    image: firstImageIn(merged, pageUrl),
+    image: firstImageIn(merged, publisherBase),
     title: article.title || undefined,
     bodySource: 'readability',
   }

@@ -4,6 +4,7 @@
  */
 
 import { NETEASE_PAGE_SIZE, type NewsSource, type SourceGroup } from './model'
+import { CMS_STARTER_PRESETS, CMS_STARTERS } from './cmsStarters'
 
 /**
  * 公众号解析器（kind `wechat`）的镜像列表入口（wechat2rss 公共实例，第三方维护）。
@@ -98,6 +99,16 @@ function neteaseChannel(
 }
 
 export const SOURCES: NewsSource[] = [
+  {
+    id: 'wasi-picks', name: '瓦斯阅读 · 每日推荐', label: '瓦斯阅读',
+    group: 'cn', kind: 'wasi', url: 'https://qnmlgb.tech/', siteUrl: 'https://qnmlgb.tech/', enabled: false,
+  },
+  {
+    id: 'wasi-daily', name: '瓦斯阅读 · 商业早报', label: '瓦斯早报',
+    group: 'cn', kind: 'wasi', url: 'https://qnmlgb.tech/daily', siteUrl: 'https://qnmlgb.tech/daily', enabled: false,
+  },
+  ...CMS_STARTER_PRESETS.map(({ source }) => source),
+  ...CMS_STARTERS.map(({ source }) => source),
   // —— 网易频道（旧版索引中仍返回非空列表的频道）——
   neteaseChannel('netease', '网易热点', 'T1348647909107', {
     label: '网易',

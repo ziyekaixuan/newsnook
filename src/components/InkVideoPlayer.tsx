@@ -5,13 +5,13 @@ import type Hls from 'hls.js'
 import {
   AlertCircle,
   LoaderCircle,
-  Maximize2,
-  Minimize2,
+  Maximize,
+  Minimize,
   Pause,
   Play,
   RotateCw,
-  SkipBack,
-  SkipForward,
+  Ellipsis,
+  RotateCcw,
   Cast,
   ChevronLeft,
   PictureInPicture2,
@@ -23,7 +23,8 @@ import { VideoSessionManagerContext, useHasGlobalVideoSurface, useVideoPresentat
 import type { VideoSessionManager } from '../features/floatingVideo/session'
 import { useBrowserDialogFocus } from '../features/browser/useBrowserDialogFocus'
 
-import { subscribeBatteryStatus, type BatteryStatus } from '../lib/batteryStatus'
+import { PlayerBattery, PlayerClock, MiniProgress } from './inkVideoPlayer/PlayerReadouts'
+import { useTimelineValue } from './inkVideoPlayer/useTimelineValue'
 import {
   browserMediaProxyUrl,
   needsMediaHotlinkBypass,
@@ -101,9 +102,11 @@ import {
   MediaResourcePageProvider,
   MediaResourceScreen,
 } from './inkVideoPlayer/MediaResourceOverlay'
-import { PlayerBatteryIcon } from './inkVideoPlayer/PlayerBatteryIcon'
 import { PlayerTitle } from './inkVideoPlayer/PlayerTitle'
 import { PlayerSourceSheet } from './inkVideoPlayer/PlayerSourceSheet'
+import { useHardwareBackLayer } from '../hooks/useHardwareBackLayer'
+import { PlayerActionPanel } from './inkVideoPlayer/PlayerActionPanel'
+import { animateStage, waitForStage } from './inkVideoPlayer/stageMotion'
 import { PlayerRotationMenu } from './inkVideoPlayer/PlayerRotationMenu'
 import { useCastControls } from './inkVideoPlayer/useCastControls'
 
@@ -124,6 +127,12 @@ export interface InkVideoPlayerProps {
   onPlaybackError?: () => void
   /** 宿主页面（阅读器）读取该句柄，让系统返回键在全屏时先退出全屏而不是关文章 */
   fullscreenHandleRef?: MutableRefObject<InkVideoPlayerFullscreenHandle | null>
+  /** 可选外部控制句柄：允许宿主工具栏复用播放器自身的全屏方向锁定与 DLNA 投屏 */
+  controlRef?: MutableRefObject<InkVideoPlayerControlHandle | null>
+  /** 独立嗅探播放页等贴边容器：去除播放器外框圆角与描边 */
+  frameless?: boolean
+  /** Animate the Android player independently of system orientation. */
+  animateFullscreen?: boolean
   /** 为 false 时仅内嵌切换资源，不打开独立媒体页（媒体页内嵌播放器用） */
   mediaPageHost?: boolean
   /** 阅读器浮层（如 AI 速读）打开时隐藏嗅探 FAB */
@@ -142,6 +151,12 @@ type MediaResourcePageState = {
 export interface InkVideoPlayerFullscreenHandle {
   immersive: boolean
   exit: () => void
+}
+
+/** 宿主工具区可复用的播放器控制句柄（不改变播放器自身交互与状态机）。 */
+export interface InkVideoPlayerControlHandle {
+  enterFullscreen: (orientation?: 'portrait' | 'landscape') => Promise<void>
+  openCast: () => void
 }
 
 /**
@@ -172,10 +187,12 @@ function ManagedInkVideoSlot({ props, manager }: { props: Props; manager: VideoS
   useLayoutEffect(() => {
     const owner = manager.register(id, initialProps.current, slotRef.current!)
     const fullscreenHandle = initialProps.current.fullscreenHandleRef
+    const controlHandle = initialProps.current.controlRef
     ownerRef.current = owner
     return () => {
       manager.detach(id, owner)
       if (fullscreenHandle) fullscreenHandle.current = null
+      if (controlHandle) controlHandle.current = null
     }
   }, [id, manager])
   useLayoutEffect(() => {
@@ -207,6 +224,9 @@ export function InkVideoPlayerRuntime({
   onRefreshSource,
   onPlaybackError,
   fullscreenHandleRef,
+  controlRef,
+  frameless = false,
+  animateFullscreen = false,
   mediaPageHost = true,
   suppressResourceFab = false,
   overlayContainer,
@@ -332,6 +352,9 @@ export function InkVideoPlayerRuntime({
       onRefreshSource={onRefreshSource}
       onPlaybackError={onPlaybackError}
       fullscreenHandleRef={mediaPageHost ? innerFullscreenRef : fullscreenHandleRef}
+      controlRef={controlRef}
+      frameless={frameless}
+      animateFullscreen={animateFullscreen}
       onFullscreenChange={mediaPageHost ? onInnerFullscreenChange : undefined}
       suppressResourceFab={suppressResourceFab}
       overlayContainer={overlayContainer}
@@ -406,6 +429,9 @@ function InkVideoPlayerReady({
   onRefreshSource,
   onPlaybackError,
   fullscreenHandleRef,
+  controlRef,
+  frameless = false,
+  animateFullscreen = false,
   onFullscreenChange,
   suppressResourceFab = false,
   overlayContainer,
@@ -456,26 +482,12 @@ function InkVideoPlayerReady({
     pending: { kind: 'volume' | 'brightness'; value: number; epoch: number } | null
   }>({ busy: false, pending: null })
 
-  const [clock, setClock] = useState('')
-  const [battery, setBattery] = useState<BatteryStatus | null>(null)
-  useEffect(() => {
-    const updateTime = () => {
-      const now = new Date()
-      setClock(`${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`)
-    }
-    updateTime()
-    const timer = setInterval(updateTime, 1000)
-    return () => clearInterval(timer)
-  }, [])
-  useEffect(() => subscribeBatteryStatus(setBattery), [])
   const [playing, setPlaying] = useState(false)
   const [ready, setReady] = useState(false)
   const [fatal, setFatal] = useState<string | null>(null)
   const [hint, setHint] = useState<string | null>(null)
   const [muted, setMuted] = useState(false)
-  const [current, setCurrent] = useState(0)
   const [duration, setDuration] = useState(0)
-  const [buffered, setBuffered] = useState(0)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [fullscreen, setFullscreen] = useState(false)
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false)
@@ -484,6 +496,8 @@ function InkVideoPlayerReady({
   const [seeking, setSeeking] = useState(false)
   const [rate, setRate] = useState(1)
   const [rateMenuOpen, setRateMenuOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const seekPointer = useRef<number | null>(null)
   const [rotationMenuOpen, setRotationMenuOpen] = useState(false)
   const [resourceMenuOpen, setResourceMenuOpen] = useState(false)
   const [playerToast, setPlayerToast] = useState<string | null>(null)
@@ -500,6 +514,9 @@ function InkVideoPlayerReady({
   const setSessionImmersive = presentation?.setImmersive
   const bindSessionRuntime = presentation?.bindRuntime
   const compact = presentation?.mode === 'floating' && !immersive
+  const showChrome = (controlsVisible || scrubbing || rateMenuOpen || moreOpen || rotationMenuOpen || ((immersive || compact || presentation?.mode === 'page') && resourceMenuOpen)) && !boosting && !gestureHud
+  const [current, setCurrent, timeline] = useTimelineValue(showChrome)
+  const [buffered, setBuffered] = useTimelineValue(showChrome)
   // The floating player shares playback gestures with fullscreen; its frame owns pinching.
   const gestureEnabled = immersive || compact
   const globalVideoSurface = useHasGlobalVideoSurface()
@@ -550,6 +567,12 @@ function InkVideoPlayerReady({
     const video = videoRef.current
     if (!video || video.paused || scrubbing) return
     hideTimerRef.current = window.setTimeout(() => {
+      // Tab can reach hidden chrome; keep it visible while keyboard users operate it.
+      const root = rootRef.current
+      const owner = root?.closest('[data-floating-video-window]') ?? root
+      const focused = document.activeElement
+      if (focused && owner?.contains(focused) && focused.matches('button,input,[role=button]')
+        && (!window.CSS?.supports?.('selector(:focus-visible)') || focused.matches(':focus-visible'))) return
       setControlsVisible(false)
     }, 2600)
   }, [clearHideTimer, scrubbing])
@@ -599,7 +622,7 @@ function InkVideoPlayerReady({
     showPlayerToast,
   })
   const ownedOverlays = Boolean(overlayContainer?.isConnected)
-  const integratedSourcePicker = Boolean((immersive || presentation?.mode === 'page') && resourceOptions.length > 0 && onSelectResource)
+  const integratedSourcePicker = Boolean((immersive || compact || presentation?.mode === 'page') && resourceOptions.length > 0 && onSelectResource)
   const hideResourceFab = suppressResourceFab || compact || presentation?.mode === 'page' || (globalVideoSurface && presentation?.mode === 'inline')
   const fullscreenFocus = useBrowserDialogFocus<HTMLDivElement>(ownedOverlays && immersive)
   const resourceFocus = useBrowserDialogFocus<HTMLDivElement>(
@@ -611,13 +634,20 @@ function InkVideoPlayerReady({
     fullscreenFocus.current = element
   }, [fullscreenFocus])
 
-  const dismissOverlay = useEffectEvent(() => {
+  const dismissOverlay = () => {
     if (castOpen) { setCastOpen(false); return true }
     if (resourceMenuOpen) { setResourceMenuOpen(false); return true }
+    if (moreOpen) { setMoreOpen(false); return true }
     if (rateMenuOpen) { setRateMenuOpen(false); return true }
     if (rotationMenuOpen) { setRotationMenuOpen(false); return true }
     return false
-  })
+  }
+  const dismissSessionOverlay = useEffectEvent(dismissOverlay)
+
+  // SessionHost already owns page/fullscreen Back; floating controls should
+  // intercept it only while an actual popup is open.
+  useHardwareBackLayer(!immersive && presentation?.mode !== 'page'
+    && (rateMenuOpen || moreOpen || (compact && resourceMenuOpen)), dismissOverlay)
 
   const syncBoostIndicator = useCallback((video: HTMLVideoElement) => {
     setBoosting(
@@ -630,10 +660,20 @@ function InkVideoPlayerReady({
     setVideoView(next)
   }, [])
 
-  /**
-   * 应用旋转模式：原生平台请求 Activity 锁定 / 跟随方向；
-   * 原生生效后清掉 CSS 旋转兜底，避免与 Activity 旋转叠加。
-   */
+  const motionEnabled = animateFullscreen && Capacitor.getPlatform() === 'android'
+  const rotationLayer = useRef<HTMLDivElement>(null)
+  const inlineBounds = useRef<{ rect: DOMRect; landscape: boolean } | null>(null)
+  const motion = useRef<Animation | null>(null)
+  useLayoutEffect(() => {
+    const layer = rotationLayer.current
+    if (!fallbackFullscreen || !motionEnabled || !layer) return
+    motion.current = animateStage(layer, inlineBounds.current, false)
+    return () => {
+      motion.current?.cancel()
+      motion.current = null
+    }
+  }, [fallbackFullscreen, motionEnabled])
+  // Android must rotate the Activity so system Back and overview gestures follow the video.
   const applyRotationMode = useCallback(
     async (mode: RotationMode): Promise<boolean> => {
       const generation = lifecycleGeneration.current
@@ -662,12 +702,11 @@ function InkVideoPlayerReady({
   useEffect(() => {
     const stage = stageRef.current
     if (!stage) return
-    const syncViewport = () => {
-      const rect = stage.getBoundingClientRect()
-      setViewport({ width: rect.width, height: rect.height })
-    }
-    syncViewport()
-    const observer = new ResizeObserver(syncViewport)
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      const { width, height } = entry.contentRect
+      setViewport(last => last.width === width && last.height === height ? last : { width, height })
+    })
     observer.observe(stage)
     return () => observer.disconnect()
   }, [])
@@ -859,6 +898,11 @@ function InkVideoPlayerReady({
     setWaiting(true)
     setSeeking(false)
     setRateMenuOpen(false)
+    setRotationMenuOpen(false)
+    setMoreOpen(false)
+    seekPointer.current = null
+    scrubbingRef.current = false
+    setScrubbing(false)
     startupTimer = window.setTimeout(() => {
       if (cancelled || playbackFailed) return
       failPlayback('视频加载超时，请重试或返回原站播放器')
@@ -1226,7 +1270,7 @@ function InkVideoPlayerReady({
       video.removeAttribute('src')
       video.load()
     }
-  }, [autoPlay, clearHideTimer, format, playbackContext, reloadRevision, sourcePage, src, syncBoostIndicator])
+  }, [autoPlay, clearHideTimer, format, playbackContext, reloadRevision, setBuffered, setCurrent, sourcePage, src, syncBoostIndicator])
 
   useEffect(() => { refreshNativeOriginsRef.current?.() }, [extraOriginsKey])
 
@@ -1395,7 +1439,17 @@ function InkVideoPlayerReady({
     showPlayerToast(video.muted ? '已静音' : '已取消静音')
   }
 
+  const cancelSeek = () => {
+    if (seekPointer.current == null) return
+    seekPointer.current = null
+    setScrubbingState(false)
+    setCurrent(videoRef.current?.currentTime ?? 0)
+    revealControls()
+  }
+
   const onSeekInput = (value: number) => {
+    // Keyboard and assistive changes need no pointer-up transaction.
+    if (seekPointer.current == null) { onSeekCommit(value); return }
     if (!duration) return
     setScrubbingState(true)
     setCurrent(value)
@@ -1417,6 +1471,10 @@ function InkVideoPlayerReady({
     // promoted to fullscreen so there is no frame where transparent system-bar
     // icons can sit on top of the video. DOM Fullscreen remains web-only.
     if (Capacitor.isNativePlatform()) {
+      if (motionEnabled) {
+        const rect = stageRef.current?.getBoundingClientRect()
+        inlineBounds.current = rect ? { rect, landscape: window.innerWidth > window.innerHeight } : null
+      }
       const applied = await setVideoFullscreen(true)
       if (!applied) await setNativeFullScreen(true)
       if (!current()) {
@@ -1448,6 +1506,12 @@ function InkVideoPlayerReady({
     const current = () => generation === lifecycleGeneration.current && rootRef.current === root
     const exiting = fallbackFullscreen || document.fullscreenElement === root
     if (fallbackFullscreen) {
+      if (motionEnabled && rotationLayer.current) {
+        motion.current?.cancel()
+        motion.current = animateStage(rotationLayer.current, inlineBounds.current, true)
+        if (motion.current) await waitForStage(motion.current)
+        if (!current()) return
+      }
       if (Capacitor.isNativePlatform()) {
         const applied = await setVideoFullscreen(false)
         if (!applied) await setNativeFullScreen(false)
@@ -1477,11 +1541,11 @@ function InkVideoPlayerReady({
       // 默认：横屏视频锁横屏，竖屏视频跟随设备（见 defaultRotationMode）
       const mode = defaultRotationMode(mediaSize.width, mediaSize.height)
       if (mode) {
+        // MainActivity already reasserts immersive bars after configuration
+        // changes. Re-entering here costs another bridge round trip and resets
+        // its retry window, even if the physical orientation never changed.
         await applyRotationMode(mode)
         if (!current()) return
-        if (Capacitor.isNativePlatform()) {
-          await enterPlayerFullscreen(root)
-        }
       }
     }
     revealControls()
@@ -1499,15 +1563,60 @@ function InkVideoPlayerReady({
   }
   const toggleFullscreen = () => runFullscreenOperation(performFullscreenToggle)
 
+  const enterFullscreenWithOrientation = (orientation?: 'portrait' | 'landscape') =>
+    runFullscreenOperation(async () => {
+      const root = rootRef.current
+      if (!root) return
+      const generation = lifecycleGeneration.current
+      const current = () => generation === lifecycleGeneration.current && rootRef.current === root
+      const alreadyFullscreen = fallbackFullscreen || document.fullscreenElement === root
+      if (!alreadyFullscreen) {
+        if (!await enterPlayerFullscreen(root)) return
+        if (!current()) return
+      }
+      setRateMenuOpen(false)
+      setRotationMenuOpen(false)
+      setResourceMenuOpen(false)
+      const mode = orientation ?? defaultRotationMode(mediaSize.width, mediaSize.height)
+      if (mode) {
+        await applyRotationMode(mode)
+        if (!current()) return
+      }
+      revealControls()
+    })
+
+  const controlHandleStateRef = useRef<InkVideoPlayerControlHandle>({
+    enterFullscreen: async () => undefined,
+    openCast: () => undefined,
+  })
+  controlHandleStateRef.current.enterFullscreen = enterFullscreenWithOrientation
+  controlHandleStateRef.current.openCast = () => {
+    openCastPicker()
+    revealControls()
+  }
+  useLayoutEffect(() => {
+    const targetRef = controlRef
+    if (!targetRef) return
+    const handle: InkVideoPlayerControlHandle = {
+      enterFullscreen: (orientation) => controlHandleStateRef.current.enterFullscreen(orientation),
+      openCast: () => controlHandleStateRef.current.openCast(),
+    }
+    targetRef.current = handle
+    return () => {
+      if (targetRef.current === handle) targetRef.current = null
+    }
+  }, [controlRef])
+
   toggleFullscreenRef.current = toggleFullscreen
 
-  useEffect(() => {
+  // Move the stable host before paint, while the new stage geometry is applied.
+  useLayoutEffect(() => {
     setSessionImmersive?.(immersive)
   }, [immersive, setSessionImmersive])
 
   useEffect(() => bindSessionRuntime?.({
     pause: () => { resumeBlockedRef.current = true; videoRef.current?.pause() },
-    dismissOverlay: () => dismissOverlay(),
+    dismissOverlay: () => dismissSessionOverlay(),
     exitFullscreen: async () => {
       if (fullscreenOperation.current) await fullscreenOperation.current
       if (rootRef.current?.dataset.videoFullscreen === 'true') await toggleFullscreenRef.current()
@@ -1597,7 +1706,7 @@ function InkVideoPlayerReady({
     if (!immersive || !rootRef.current) return
     const applied = await applyRotationMode(mode)
     if (!rootRef.current) return
-    if (!applied) {
+    if (!applied && !Capacitor.isNativePlatform()) {
       const landscape = viewport.width > viewport.height
       const rotation = mode === 'sensor' ? 0 : mode === 'landscape' ? (landscape ? 0 : 90) : (landscape ? 90 : 0)
       updateVideoView({ ...DEFAULT_VIDEO_VIEW, rotation: normalizeVideoRotation(rotation) })
@@ -1628,7 +1737,7 @@ function InkVideoPlayerReady({
     if (!current()) return
     showHud({ kind: 'mode', label: ROTATION_MODE_LABEL[nextMode] })
     fadeHud()
-    if (!applied && nextMode !== 'sensor') {
+    if (!applied && !Capacitor.isNativePlatform() && nextMode !== 'sensor') {
       // 浏览器没有方向锁定能力：沿用 CSS 旋转兜底
       const currentView = videoViewRef.current
       const rotation = normalizeVideoRotation(currentView.rotation + 90)
@@ -2061,10 +2170,45 @@ function InkVideoPlayerReady({
     }
   }, [gestureEnabled])
 
+  const openSpeed = () => {
+    setMoreOpen(false)
+    setRotationMenuOpen(false)
+    setResourceMenuOpen(false)
+    setRateMenuOpen(true)
+    revealControls()
+  }
+  const jump = (delta: number) => {
+    const from = videoRef.current?.currentTime ?? current
+    setMoreOpen(false)
+    onSeekCommit(clampSeekTarget(from, delta, duration))
+  }
+  const openOrientation = () => {
+    setMoreOpen(false)
+    if (!immersive) { void rotateVideoView(); return }
+    setRotationMenuOpen(true)
+    setRateMenuOpen(false)
+    setResourceMenuOpen(false)
+    revealControls()
+  }
   const progress = duration > 0 ? current / duration : 0
   const bufferRatio = duration > 0 ? Math.min(1, buffered / duration) : 0
-  const showChrome = (controlsVisible || scrubbing || rateMenuOpen || rotationMenuOpen || (immersive && resourceMenuOpen)) && !boosting && !gestureHud
-  const condensed = compact || viewport.width < 470
+  const surface = videoSurfaceForRotation(viewport, videoView.rotation)
+  const narrow = compact || (surface.width > 0 && surface.width < 324)
+  const short = surface.height > 0 && surface.height < 200
+  const frameChrome = moreOpen || rateMenuOpen || resourceMenuOpen ? 'panel'
+    : !ready || fatal || showChrome ? 'shown' : 'hidden'
+  useLayoutEffect(() => {
+    if (!presentation || !compact) return
+    presentation.setWindowChrome(frameChrome)
+  }, [compact, frameChrome, presentation])
+  useLayoutEffect(() => {
+    if (!presentation || !compact) return
+    const ref = presentation.revealWindowChrome
+    ref.current = revealControls
+    return () => { ref.current = null }
+  }, [compact, presentation, revealControls])
+  const condensed = compact || surface.width < 470
+  const showStatus = immersive && !condensed && showChrome
   const statusMessage = getVideoStatusMessage({
     ready,
     fatal,
@@ -2072,7 +2216,9 @@ function InkVideoPlayerReady({
     waiting,
     seeking,
   })
-  const orientedViewport = videoSurfaceForRotation(viewport, videoView.rotation)
+  // Percentage sizing follows the stage in the very first frame of an
+  // orientation/host change. Only the CSS quarter-turn fallback swaps axes.
+  const swapAxes = videoView.rotation % 180 !== 0
 
   showChromeRef.current = showChrome
 
@@ -2088,7 +2234,8 @@ function InkVideoPlayerReady({
         if (immersive && event.key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
-          if (rotationMenuOpen) setRotationMenuOpen(false)
+          if (moreOpen) setMoreOpen(false)
+          else if (rotationMenuOpen) setRotationMenuOpen(false)
           else if (rateMenuOpen) setRateMenuOpen(false)
           else if (resourceMenuOpen) setResourceMenuOpen(false)
           else if (castOpen) setCastOpen(false)
@@ -2104,13 +2251,20 @@ function InkVideoPlayerReady({
       data-video-compact={compact ? 'true' : undefined}
       data-video-scrubbing={scrubbing ? 'true' : undefined}
       data-video-condensed={condensed ? 'true' : undefined}
+      data-video-narrow={narrow ? 'true' : undefined}
+      data-video-short={short ? 'true' : undefined}
+      data-video-tight={surface.width > 0 && surface.width < 238 ? 'true' : undefined}
+      onFocusCapture={revealControls}
+      onBlurCapture={scheduleHideControls}
       data-video-sources={resourceOptions.length > 0 ? 'true' : undefined}
       data-video-page={presentation?.mode === 'page' && !immersive ? 'true' : undefined}
       style={fallbackFullscreen && presentation ? { zIndex: 130 } : undefined}
-      className={`overflow-hidden border border-haze bg-ink-deep ${ownedOverlays ? 'outline-none' : ''} ${
-        fallbackFullscreen ? 'fixed inset-0 z-[100] border-0' : ''
-      } ${
-        immersive ? 'rounded-none' : 'rounded-2xl'
+      className={`overflow-hidden bg-ink-deep ${ownedOverlays ? 'outline-none' : ''} ${
+        fallbackFullscreen
+          ? 'fixed inset-0 z-[100] border-0 rounded-none'
+          : frameless || immersive
+            ? 'border-0 rounded-none'
+            : 'border border-haze rounded-2xl'
       }`}
     >
       <div
@@ -2119,13 +2273,14 @@ function InkVideoPlayerReady({
         className={`relative overflow-hidden bg-black ${immersive ? 'h-full min-h-[240px]' : 'reader-video-aspect'}`}
       >
         <div
+          ref={rotationLayer}
           data-video-rotation={videoView.rotation}
           className="absolute left-1/2 top-1/2 overflow-hidden bg-black"
           style={{
-            width: orientedViewport.width > 0 ? `${orientedViewport.width}px` : '100%',
-            height: orientedViewport.height > 0 ? `${orientedViewport.height}px` : '100%',
-            transform: `translate(-50%, -50%) rotate(${videoView.rotation}deg)`,
-            transition: 'transform 180ms cubic-bezier(0.2, 0, 0, 1)',
+            width: swapAxes && viewport.height > 0 ? `${viewport.height}px` : '100%',
+            height: swapAxes && viewport.width > 0 ? `${viewport.width}px` : '100%',
+            transform: `translate(-50%, -50%) rotate(${videoView.rotation === 270 ? -90 : videoView.rotation}deg)`,
+            transition: immersive ? 'transform 180ms cubic-bezier(0.2, 0, 0, 1)' : 'none',
           }}
         >
         <video
@@ -2200,7 +2355,7 @@ function InkVideoPlayerReady({
             <div className={`flex shrink-0 items-center gap-3 pl-2 pr-2 text-paper/90 ${showChrome ? 'pointer-events-auto' : ''}`}>
               {presentation && <button type="button" aria-label="悬浮播放" title="悬浮播放" onClick={() => void floatPlayer()} className="ink-player-top-action flex h-10 w-10 items-center justify-center rounded-full active:bg-paper/15"><PictureInPicture2 size={18} /></button>}
               {integratedSourcePicker && <button type="button" aria-label="媒体资源" title="媒体资源" aria-expanded={resourceMenuOpen} onClick={() => { setResourceMenuOpen(open => !open); setRateMenuOpen(false); setRotationMenuOpen(false) }} className="ink-player-top-action flex h-10 w-10 items-center justify-center rounded-full active:bg-paper/15"><ListVideo size={18} /></button>}
-              <span className="ink-player-top-clock text-[13px] font-medium tracking-wide drop-shadow-md tabular-nums">{clock}</span>
+              <span className="ink-player-top-clock text-[13px] font-medium tracking-wide drop-shadow-md tabular-nums">{showStatus && <PlayerClock />}</span>
               <button
                 type="button"
                 className={`flex h-8 w-8 items-center justify-center rounded-full active:bg-paper/15 ${
@@ -2215,12 +2370,12 @@ function InkVideoPlayerReady({
               >
                 <Cast size={18} strokeWidth={2} />
               </button>
-              <span className="ink-player-top-battery"><PlayerBatteryIcon status={battery} /></span>
+              <span className="ink-player-top-battery">{showStatus && <PlayerBattery />}</span>
             </div>
           </div>
         )}
 
-        {ready && !fatal && !waiting && !boosting && ((!playing && showChrome) || (compact && !gestureHud)) && (
+        {ready && !fatal && !waiting && showChrome && (compact || (!playing && (!short || surface.height >= 158))) && (
           <button
             type="button"
             aria-label={playing ? '暂停' : '播放'}
@@ -2229,15 +2384,51 @@ function InkVideoPlayerReady({
               event.stopPropagation()
               void togglePlay()
             }}
-            className={`ink-video-abs-center ${compact ? 'ink-video-mini-toggle' : ''} z-[5] flex h-14 w-14 items-center justify-center rounded-full border border-paper/20 bg-black/45 text-paper shadow-[0_8px_32px_rgba(0,0,0,0.35)] backdrop-blur-md`}
+            className={`ink-video-abs-center ${compact ? 'ink-video-mini-toggle' : ''} z-[5] flex h-14 w-14 items-center justify-center rounded-full text-paper`}
           >
             {playing
               ? <Pause size={23} strokeWidth={1.7} fill="currentColor" fillOpacity={0.12} />
               : <Play size={25} strokeWidth={1.6} className="ml-1" fill="currentColor" fillOpacity={0.16} />}
           </button>
         )}
+        {ready && !fatal && (rateMenuOpen || moreOpen || rotationMenuOpen) && (
+          <PlayerActionPanel
+            title={rateMenuOpen ? '播放速度' : rotationMenuOpen ? '屏幕方向' : '更多操作'}
+            onClose={() => {
+              setRateMenuOpen(false)
+              setMoreOpen(false)
+              setRotationMenuOpen(false)
+              revealControls()
+            }}>
+            {rateMenuOpen ? (
+              <div className="ink-player-rate-menu" role="group" aria-label="播放速度">
+                {PLAYBACK_RATES.map(value => (
+                  <button key={value} type="button" onClick={() => applyRate(value)}
+                    aria-pressed={value === rate}>{value}×</button>
+                ))}
+              </div>
+            ) : rotationMenuOpen ? (
+              <PlayerRotationMenu value={rotationMode} onSelect={mode => void chooseRotationMode(mode)} onClose={() => setRotationMenuOpen(false)} />
+            ) : (
+              <div className="ink-player-more">
+                {compact && <button type="button" onClick={openSpeed} aria-label="播放速度">{rate}× 倍速</button>}
+                {duration > 0 && <>
+                  <button type="button" onClick={() => jump(-15)} aria-label="后退 15 秒">后退 15s</button>
+                  <button type="button" onClick={() => jump(15)} aria-label="前进 15 秒">前进 15s</button>
+                </>}
+                <button type="button" aria-label={immersive ? '屏幕方向' : '切换横竖屏'} onClick={openOrientation}>
+                  {immersive ? '屏幕方向' : '横竖屏'}
+                </button>
+                {compact && <>
+                  <button type="button" onClick={() => { setMoreOpen(false); openCastPicker() }}>{castSession ? '投屏遥控' : '投屏'}</button>
+                  {integratedSourcePicker && <button type="button" onClick={() => { setMoreOpen(false); setResourceMenuOpen(true) }}>媒体资源</button>}
+                </>}
+              </div>
+            )}
+          </PlayerActionPanel>
+        )}
         {compact && ready && !fatal && duration > 0 && !showChrome && (
-          <div data-mini-progress="" aria-hidden="true"><span style={{ width: `${progress * 100}%` }} /></div>
+          <MiniProgress sample={timeline} duration={duration} />
         )}
 
         {gestureHud && <GestureHudOverlay hud={gestureHud} duration={duration} />}
@@ -2283,7 +2474,7 @@ function InkVideoPlayerReady({
         )}
 
         {fatal && (
-          <div className="absolute inset-0 z-[4] flex flex-col items-center justify-center gap-2 bg-black/70 px-4 text-center">
+          <div className="ink-player-error absolute inset-0 z-[4] flex flex-col items-center gap-2 bg-black/70 px-4 text-center">
             <AlertCircle className="h-6 w-6 text-cinnabar-fg" strokeWidth={1.6} />
             <div className="text-[13px] text-paper">{fatal}</div>
             <button
@@ -2313,6 +2504,9 @@ function InkVideoPlayerReady({
           </div>
         )}
 
+        {immersive && (!ready || fatal) && (
+          <button type="button" className="ink-player-exit" aria-label="退出全屏" onClick={() => void toggleFullscreen()}><ChevronLeft size={22} /></button>
+        )}
         {presentation && !compact && (!ready || fatal) && <button type="button" aria-label="悬浮播放" title="悬浮播放" onClick={() => void floatPlayer()} className="absolute right-2 top-2 z-[7] flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-paper"><PictureInPicture2 size={18} /></button>}
 
         {ready && !fatal && (
@@ -2324,11 +2518,11 @@ function InkVideoPlayerReady({
             className={`ink-video-bottom-chrome pointer-events-none absolute inset-x-0 bottom-0 z-[7] flex-col justify-end transition-opacity duration-200 ${showChrome ? 'opacity-100' : 'opacity-0'}`}
           >
             {/* Seek Bar Row */}
-            <div className={`flex items-center gap-3 mb-1 touch-none ${showChrome ? 'pointer-events-auto' : ''}`}>
+            <div className={`ink-player-timeline flex items-center touch-none ${showChrome ? 'pointer-events-auto' : ''}`}>
               <span className="video-time text-[11px] font-mono tracking-wide text-paper/90 shrink-0 tabular-nums">
                 {formatTime(current)}
               </span>
-              <div className="relative flex-1 h-5 flex items-center">
+              <div className="ink-player-track-hit relative flex-1 flex items-center">
                 <div className="ink-video-seek-track ink-video-y-center absolute inset-x-0 h-[3px] overflow-hidden rounded-full bg-paper/20">
                   <div
                     className="absolute inset-y-0 left-0 bg-paper/40"
@@ -2347,25 +2541,22 @@ function InkVideoPlayerReady({
                   value={Number.isFinite(current) ? current : 0}
                   disabled={!duration}
                   aria-label="播放进度"
+                  aria-valuetext={duration ? `${formatTime(current)} / ${formatTime(duration)}` : '直播'}
                   className="ink-seek absolute inset-0 w-full cursor-pointer appearance-none bg-transparent"
-                  onPointerDown={() => setScrubbingState(true)}
-                  onPointerUp={(event) => onSeekCommit(Number(event.currentTarget.value))}
-                  onPointerCancel={() => {
-                    setScrubbingState(false)
-                    setCurrent(videoRef.current?.currentTime ?? 0)
-                    revealControls()
+                  onPointerDown={event => {
+                    if (!event.isPrimary || event.button !== 0) return
+                    seekPointer.current = event.pointerId
+                    setScrubbingState(true)
                   }}
-                  onChange={(event) => onSeekInput(Number(event.currentTarget.value))}
-                  onKeyUp={(event) => {
-                    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                      onSeekCommit(Number(event.currentTarget.value))
-                    }
+                  onPointerUp={event => {
+                    if (seekPointer.current !== event.pointerId) return
+                    seekPointer.current = null
+                    onSeekCommit(Number(event.currentTarget.value))
                   }}
-                  onClick={(event) => {
-                    // Pointerup already committed. Preserve keyboard/assistive
-                    // activation without performing a second media seek.
-                    if (event.detail === 0) onSeekCommit(Number(event.currentTarget.value))
-                  }}
+                  onPointerCancel={cancelSeek}
+                  onLostPointerCapture={cancelSeek}
+                  onBlur={cancelSeek}
+                  onChange={event => onSeekInput(Number(event.currentTarget.value))}
                 />
               </div>
               <span className="video-time text-[11px] font-mono tracking-wide text-paper/90 shrink-0 tabular-nums">
@@ -2373,104 +2564,45 @@ function InkVideoPlayerReady({
               </span>
             </div>
 
-            {/* Controls Row */}
-            <div className={`flex items-center justify-between mt-1 pb-1 ${showChrome ? 'pointer-events-auto' : ''}`}>
-              <div className="ink-player-actions-main flex items-center gap-1 sm:gap-3">
-                <button
-                  type="button"
-                  aria-label={playing ? '暂停' : '播放'}
-                  onClick={() => void togglePlay()}
-                  className="ink-player-primary-control flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-paper transition-colors active:bg-paper/15"
-                >
-                  {playing ? (
-                    <Pause size={20} strokeWidth={2} fill="currentColor" fillOpacity={0.2} />
-                  ) : (
-                    <Play size={20} strokeWidth={2} className="ml-0.5" fill="currentColor" fillOpacity={0.2} />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  aria-label="后退 15 秒"
-                  onClick={() => onSeekCommit(Math.max(0, current - 15))}
-                  className="video-extended-control ink-player-skip-control flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-paper/90 transition-colors active:bg-paper/15"
-                >
-                  <SkipBack size={18} strokeWidth={2} />
-                </button>
-                <button
-                  type="button"
-                  aria-label="前进 15 秒"
-                  onClick={() => onSeekCommit(Math.min(duration, current + 15))}
-                  className="video-extended-control ink-player-skip-control flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-paper/90 transition-colors active:bg-paper/15"
-                >
-                  <SkipForward size={18} strokeWidth={2} />
-                </button>
-
-                {/* Rate Menu */}
-                <div className="video-extended-control relative ml-1">
-                  <button
-                    type="button"
-                    aria-label="播放速度"
-                    aria-expanded={rateMenuOpen}
-                    onClick={() => {
-                      setRateMenuOpen((open) => !open)
-                      setRotationMenuOpen(false)
-                      setResourceMenuOpen(false)
-                      revealControls()
-                    }}
-                    className="ink-player-rate-button flex h-10 min-w-10 items-center justify-center rounded-full px-2 font-mono text-[13px] tracking-wide text-paper transition-colors active:bg-paper/15"
-                  >
-                    x{Number.isInteger(rate) ? rate.toFixed(1) : rate}
+            {/* Keep one set of actions; CSS docks the mini-player buttons in the frame. */}
+            <div className={`ink-player-control-row flex items-center justify-between ${showChrome ? 'pointer-events-auto' : ''}`}>
+              {!compact && (
+                <div className="ink-player-actions-main flex items-center">
+                  <button type="button" aria-label={playing ? '暂停' : '播放'} onClick={() => void togglePlay()}
+                    className="ink-player-primary-control">
+                    {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
                   </button>
-                  {rateMenuOpen && (
-                    <div className="ink-player-rate-menu absolute bottom-full left-0 mb-2 flex min-w-[76px] flex-col overflow-hidden rounded-xl border border-haze bg-ink-raised/95 shadow-lg" role="menu" aria-label="播放速度">
-                      {PLAYBACK_RATES.map((value) => (
-                        <button
-                          key={value}
-                          type="button"
-                          onClick={() => applyRate(value)}
-                          role="menuitemradio"
-                          aria-checked={value === rate}
-                          className={`px-3 py-1.5 text-center font-mono text-[12px] ${
-                            value === rate ? 'text-cinnabar-fg' : 'text-paper/80'
-                          }`}
-                        >
-                          {value}x
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {!narrow && duration > 0 && <>
+                    <button type="button" aria-label="后退 15 秒" onClick={() => jump(-15)} className="ink-player-skip-control">
+                      <RotateCcw size={21} strokeWidth={1.7} /><span aria-hidden="true">15</span>
+                    </button>
+                    <button type="button" aria-label="前进 15 秒" onClick={() => jump(15)} className="ink-player-skip-control">
+                      <RotateCw size={21} strokeWidth={1.7} /><span aria-hidden="true">15</span>
+                    </button>
+                  </>}
+                  <button type="button" aria-label="播放速度" aria-haspopup="dialog" aria-expanded={rateMenuOpen}
+                    onClick={openSpeed} className="ink-player-rate-button">{rate}×</button>
                 </div>
-              </div>
-
-              <div className="ink-player-actions-extra flex items-center gap-1 sm:gap-2 pr-1">
-                <button
-                  type="button"
-                  className="video-extended-control ink-player-mute-control flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-paper/90 transition-colors active:bg-paper/15"
-                  aria-label={muted ? '取消静音' : '静音'}
-                  aria-pressed={muted}
-                  onClick={toggleMute}
-                >
+              )}
+              <div className="ink-player-actions-extra flex items-center">
+                <button type="button" className="ink-player-mute-control"
+                  aria-label={muted ? '取消静音' : '静音'} aria-pressed={muted} onClick={toggleMute}>
                   {muted ? <VolumeX size={18} strokeWidth={1.9} /> : <Volume2 size={18} strokeWidth={1.9} />}
                 </button>
-                <div className="video-extended-control relative ink-player-rotation-control">
-                  <button
-                    type="button"
+                {narrow ? (
+                  <button type="button" className="ink-player-more-control" aria-label="更多操作" aria-haspopup="dialog"
+                    aria-expanded={moreOpen} onClick={() => { setMoreOpen(true); revealControls() }}>
+                    <Ellipsis size={20} />
+                  </button>
+                ) : (
+                  <button type="button" className="ink-player-rotation-control"
                     aria-label={immersive ? '屏幕方向' : '切换横竖屏'}
                     title={rotationMode ? ROTATION_MODE_LABEL[rotationMode] : '屏幕方向'}
-                    aria-expanded={immersive ? rotationMenuOpen : undefined}
-                    onClick={() => {
-                      if (!immersive) { void rotateVideoView(); return }
-                      setRotationMenuOpen(open => !open)
-                      setRateMenuOpen(false)
-                      setResourceMenuOpen(false)
-                      revealControls()
-                    }}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-paper/90 transition-colors active:bg-paper/15"
-                  >
-                    <RotateCw size={17} strokeWidth={1.9} />
+                    aria-haspopup={immersive ? 'dialog' : undefined}
+                    aria-expanded={immersive ? rotationMenuOpen : undefined} onClick={openOrientation}>
+                    <RotateCw size={18} strokeWidth={1.9} />
                   </button>
-                  {immersive && rotationMenuOpen && <PlayerRotationMenu value={rotationMode} onSelect={mode => void chooseRotationMode(mode)} onClose={() => setRotationMenuOpen(false)} />}
-                </div>
+                )}
 
                 <button
                   type="button"
@@ -2479,9 +2611,9 @@ function InkVideoPlayerReady({
                   className="video-fullscreen-control flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-paper/90 transition-colors active:bg-paper/15"
                 >
                   {immersive ? (
-                    <Minimize2 size={18} strokeWidth={2} />
+                    <Minimize size={18} strokeWidth={2} />
                   ) : (
-                    <Maximize2 size={18} strokeWidth={2} />
+                    <Maximize size={18} strokeWidth={2} />
                   )}
                 </button>
               </div>
@@ -2501,7 +2633,7 @@ function InkVideoPlayerReady({
       <MediaResourceOverlay
         resources={resourceOptions}
         fallbackTitle={title}
-        open={resourceMenuOpen}
+        open={resourceMenuOpen && !integratedSourcePicker}
         immersive={immersive}
         suppressFab={hideResourceFab}
         dialogRef={ownedOverlays ? resourceFocus : undefined}
@@ -2535,7 +2667,7 @@ function InkVideoPlayerReady({
         onControl={(action, value) => void sendCastControl(action, value)}
         onStop={() => void endCast()}
       />,
-      ownedOverlays ? overlayContainer! : document.body,
+      immersive && rootRef.current ? rootRef.current : ownedOverlays ? overlayContainer! : document.body,
     )}
     </>
   )

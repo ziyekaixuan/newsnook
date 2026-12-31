@@ -27,7 +27,7 @@ import { InlineArticleVideos } from '../../../components/InlineArticleVideos'
 import { InlineYoutubeEmbeds } from '../../../components/InlineYoutubeEmbeds'
 import { InlineVideoPages } from '../../../components/InlineVideoPages'
 import type { MediaDescriptor } from '../../mediaSniffer/types'
-import { useProgressiveImages } from '../../../hooks/useProgressiveImages'
+import { useArticleImages } from '../../../hooks/useArticleImages'
 import { useReaderFontPinch } from '../../../hooks/useReaderFontPinch'
 import { useReducedMotion } from '../../../hooks/useReducedMotion'
 import { useSpeedRead } from '../../speedRead/useSpeedRead'
@@ -370,7 +370,12 @@ export function ZhihuContentScreen({ refValue, preview, onArticleRead, contentSe
   // dangerouslySetInnerHTML 对象会重新写 innerHTML，即便 __html 字符串没变；回答页
   // 的点赞数、上下回答等任意状态更新都会因此抹掉播放器宿主。保持对象引用稳定，
   // 只有 normalizedHtml 真正变化时才允许 React 重建正文 DOM。
-  const normalizedHtmlMarkup = useMemo(() => ({ __html: normalizedHtml }), [normalizedHtml])
+  const {html: articleHtml, imageLoading} = useArticleImages(proseRef, normalizedHtml, {
+    forceNativeFallback: true,
+    imageReferer: 'https://www.zhihu.com/',
+    stageYoutube: true,
+  })
+  const normalizedHtmlMarkup = useMemo(() => ({ __html: articleHtml }), [articleHtml])
   const speedReadDocument = useMemo(() => {
     if (!detail || detail.ref.kind !== refValue.kind || detail.ref.id !== refValue.id) return null
     if (!['answer', 'article', 'pin'].includes(refValue.kind) || !normalizedHtml.trim()) return null
@@ -416,14 +421,6 @@ export function ZhihuContentScreen({ refValue, preview, onArticleRead, contentSe
       relatedUrls: playback.urls,
     }
   }, [contentId, contentKind, contentService])
-
-  // 与 NewsNook Reader 共用同一套图片代理、占位、渐显和失败处理。
-  // 知乎图片直连失败时允许走原生字节通道 + Referer 自动补救，并保留点按重试。
-  useProgressiveImages(proseRef, normalizedHtml, Boolean(normalizedHtml), {
-    autoLoad: true,
-    forceNativeFallback: true,
-    imageReferer: 'https://www.zhihu.com/',
-  })
 
   useEffect(() => {
     setLightbox(null)
@@ -890,18 +887,17 @@ export function ZhihuContentScreen({ refValue, preview, onArticleRead, contentSe
             <span>{zhihuEntityLabel(refValue.kind)}</span>
           </div>
         )}
-        <h1 className={`${refValue.kind === 'answer' ? 'mt-0' : 'mt-2'} font-sans text-[21px] font-bold leading-[1.36] tracking-tight text-paper sm:text-[25px]`}>
-          {refValue.kind === 'answer' && detail.questionId ? (
-            <button
-              type="button"
+        {refValue.kind === 'answer' ? (
+          <>
+            <h1 className="sr-only">{detail.title}</h1>
+            {detail.questionId && <button type="button"
               onClick={() => onNavigate({ kind: 'question', id: detail.questionId! })}
-              title="查看问题详情"
-              className="text-left transition-colors hover:text-sky-500"
-            >
-              {detail.title}
-            </button>
-          ) : detail.title}
-        </h1>
+              aria-label={`查看问题：${detail.title}`}
+              className="inline-flex min-h-9 items-center gap-1 text-xs font-medium text-cinnabar-fg">
+              查看问题 <span aria-hidden>›</span>
+            </button>}
+          </>
+        ) : <h1 className="mt-2 font-sans text-[21px] font-bold leading-[1.36] tracking-tight text-paper sm:text-[25px]">{detail.title}</h1>}
 
         {/* 回答页：原生答主身份卡片 */}
         {detail.author?.name ? (
@@ -1036,22 +1032,24 @@ export function ZhihuContentScreen({ refValue, preview, onArticleRead, contentSe
               />
               <InlineArticleVideos
                 rootRef={proseRef}
-                html={normalizedHtml}
-                enabled={Boolean(normalizedHtml)}
+                html={articleHtml}
+                enabled={Boolean(articleHtml)}
                 fallbackTitle={detail.title}
                 sourcePage={detail.url}
               />
               <InlineYoutubeEmbeds
                 rootRef={proseRef}
-                html={normalizedHtml}
-                enabled={Boolean(normalizedHtml)}
+                html={articleHtml}
+                enabled={Boolean(articleHtml)}
+                showThumbnail={imageLoading === 'auto'}
+                deferLoad={imageLoading === 'none'}
                 fallbackTitle={detail.title}
                 sourcePage={detail.url}
               />
               <InlineVideoPages
                 rootRef={proseRef}
-                html={normalizedHtml}
-                enabled={Boolean(normalizedHtml)}
+                html={articleHtml}
+                enabled={Boolean(articleHtml)}
                 fallbackTitle={detail.title}
                 sourcePage={detail.url}
                 resolveDirect={resolveInlineVideo}
@@ -1138,7 +1136,7 @@ export function ZhihuContentScreen({ refValue, preview, onArticleRead, contentSe
         />
       )}
 
-      {refValue.kind === 'question' && (
+      {refValue.kind === 'question' && (loading || answers.length > 0 || answersHasMore || answersError) && (
         <section className="mt-8 border-t border-haze/55 pt-5">
           <ZhihuSectionHeader
             icon={<MessageSquareQuote size={17} />}
@@ -1162,7 +1160,7 @@ export function ZhihuContentScreen({ refValue, preview, onArticleRead, contentSe
           {answers.length > 0 ? (
             <ZhihuSurface className="divide-y divide-haze/55">
               {answers.map((answer) => (
-                <ZhihuContentRow key={`${answer.ref.kind}:${answer.ref.id}`} item={answer} onOpen={(item) => onNavigate(item.ref)} showReason={false} />
+                <ZhihuContentRow key={`${answer.ref.kind}:${answer.ref.id}`} item={answer} onOpen={(item) => onNavigate(item.ref)} showReason={false} withinQuestion />
               ))}
             </ZhihuSurface>
           ) : !answersError && !loading ? (

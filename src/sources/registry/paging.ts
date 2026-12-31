@@ -149,7 +149,7 @@ export function pagingStrategyOf(source: NewsSource): PagingStrategy {
   if (source.kind === 'jandan') return 'upstream-offset'
   if (source.kind === 'infzm') return 'upstream-offset'
   if (source.kind === 'thepaper') return 'upstream-cursor'
-  if (source.kind === 'zhihu') return 'upstream-cursor'
+  if (source.kind === 'zhihu' || source.id === 'wasi-picks') return 'upstream-cursor'
   if (source.kind === 'web-catalog') return 'upstream-offset'
   return 'client-catalog'
 }
